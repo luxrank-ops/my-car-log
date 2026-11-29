@@ -1,5 +1,5 @@
 /* sw.js — 오프라인 100% 동작 (앱 셸 캐시 우선) */
-const VERSION = 'car-log-v1.1.0';
+const VERSION = 'car-log-v1.1.1';
 const CORE_ASSETS = [
   './',
   './index.html',

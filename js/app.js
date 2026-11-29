@@ -5,7 +5,7 @@
   const $ = C.$, $$ = C.$$;
   const esc = C.esc, num = C.num, won = C.won, r1 = C.round1, fmtDate = C.fmtDate, fmtShort = C.fmtDateShort;
 
-  const S = { tab: 'home', vid: null, catVeh: 'all', cat: '전체', query: '', chat: [], sw: 'none', installPrompt: null, editing: null, quickPhotos: [], editPhotos: [], zoomPhotos: [] };
+  const S = { tab: 'home', vid: null, catVeh: 'all', cat: '전체', query: '', chat: [], sw: 'none', installPrompt: null, editing: null, quickPhotos: [], editPhotos: [], zoomPhotos: [], ocrQueue: null, ocrTotal: 0, ocrSeq: 0, ocrPhotoIdx: null };
   const MAX_PHOTOS = 4;
   let deferredPrompt = null;
 
@@ -810,6 +810,10 @@
     S.editing = null;
     S.quickPhotos = [];
     S.editPhotos = [];
+    S.ocrQueue = null;
+    S.ocrTotal = 0;
+    S.ocrSeq = 0;
+    S.ocrPhotoIdx = null;
     const hasKey = !!AI.geminiKey();
     openSheet('🤖 AI 빠른 입력', `
       <p class="tiny muted" style="margin-top:0">카드 결제 문자, 메모를 붙여넣거나 영수증 사진을 첨부하세요. 이 폰 안에서 바로 분석합니다.${hasKey ? '' : ' 사진 자동 읽기는 설정에서 Gemini 키를 넣으면 켜집니다.'}</p>
@@ -854,6 +858,7 @@
     const head = `<div class="form-note" style="border-style:solid;background:#f3f7ff">
       🤖 <b>${p.type === 'fuel' ? '주유' : '정비'}</b> 기록으로 읽었습니다 ${conf}<br>
       차량: <b>${esc(v.name)} ${esc(v.plate)}</b>${p.vehicleBy ? ' (번호판·차명에서 찾음)' : ' (현재 선택 차량)'}<br>
+      ${S.ocrTotal > 1 ? '📑 일괄 읽기 <b>' + S.ocrSeq + ' / ' + S.ocrTotal + '</b> — 등록하면 다음 영수증으로 넘어갑니다.<br>' : ''}
       ${S.quickPhotos.length ? '첨부 사진 <b>' + S.quickPhotos.length + '장</b> — 기록에 함께 저장됩니다.<br>' : ''}
       ${p.missing && p.missing.length ? '비어 있는 항목: <b>' + p.missing.join(', ') + '</b> — 아래에서 채워 주세요.<br>' : ''}
       ${p.notes && p.notes.length ? p.notes.map(n => '· ' + esc(n)).join('<br>') : ''}
@@ -881,27 +886,43 @@
   function saveQuickDraft() {
     const p = S.quickDraft;
     if (!p) return;
+    const batch = S.ocrTotal > 1;
+    const photos = batch
+      ? (S.ocrPhotoIdx != null && S.quickPhotos[S.ocrPhotoIdx] ? [S.quickPhotos[S.ocrPhotoIdx]] : null)
+      : (S.quickPhotos.length ? S.quickPhotos.slice() : null);
+    const seqTag = batch ? ' (' + S.ocrSeq + '/' + S.ocrTotal + ')' : '';
     if (p.type === 'fuel') {
       const r = readFuelForm();
       r.vehicleId = p.vehicleId || S.vid;
-      r.photos = S.quickPhotos.length ? S.quickPhotos.slice() : null;
+      r.photos = photos;
       if (!r.amount) { showToast('금액을 확인해 주세요', 'err'); return; }
       if (!r.liters && r.unitPrice) r.liters = Math.round((r.amount / r.unitPrice) * 1000) / 1000;
       if (!r.unitPrice && r.liters) r.unitPrice = Math.round(r.amount / r.liters);
       DB.addFuel(r);
-      showToast('주유 등록 · ' + won(r.amount) + (r.liters ? ' / ' + r1(r.liters) + 'L' : '') + (r.photos ? ' / 📷' + r.photos.length : ''), 'ok');
+      showToast('주유 등록 · ' + won(r.amount) + (r.liters ? ' / ' + r1(r.liters) + 'L' : '') + (r.photos ? ' / 📷' + r.photos.length : '') + seqTag, 'ok');
     } else {
       const r = readMaintForm();
       r.vehicleId = p.vehicleId || S.vid;
-      r.photos = S.quickPhotos.length ? S.quickPhotos.slice() : null;
+      r.photos = photos;
       DB.addMaint(r);
-      showToast('정비 등록 · ' + (r.total ? won(r.total) : r.item) + (r.photos ? ' / 📷' + r.photos.length : ''), 'ok');
+      showToast('정비 등록 · ' + (r.total ? won(r.total) : r.item) + (r.photos ? ' / 📷' + r.photos.length : '') + seqTag, 'ok');
     }
     S.quickDraft = null;
-    S.quickPhotos = [];
-    closeSheet();
     S.vid = p.vehicleId || S.vid;
     DB.setSetting('activeVehicle', S.vid);
+    // 일괄 읽기: 다음 영수증으로 자동 진행
+    if (batch && S.ocrQueue && S.ocrQueue.length) {
+      const next = S.ocrQueue.shift();
+      renderAll();
+      applyOcrRecord(next, S.ocrSeq + 1);
+      return;
+    }
+    S.ocrQueue = null;
+    S.ocrTotal = 0;
+    S.ocrSeq = 0;
+    S.ocrPhotoIdx = null;
+    S.quickPhotos = [];
+    closeSheet();
     renderAll();
   }
 
@@ -964,25 +985,46 @@
     if (!S.quickPhotos.length) return;
     $('#qiResult').innerHTML = '<div class="form-note">📷 영수증 사진 ' + S.quickPhotos.length + '장을 읽는 중…</div>';
     try {
-      const j = await AI.geminiOCR(S.quickPhotos);
-      const parts = [];
-      if (j.date) parts.push(j.date);
-      if (j.station) parts.push(j.station);
-      if (j.amount) parts.push(String(j.amount) + '원');
-      if (j.unitPrice) parts.push(String(j.unitPrice) + '원/L');
-      if (j.liters) parts.push(String(j.liters) + 'L');
-      if (j.odometer) parts.push(String(j.odometer) + 'km');
-      if (j.item) parts.push(j.item);
-      if (!parts.length) {
+      const recs = await AI.geminiOCR(S.quickPhotos);
+      if (!recs.length) {
         $('#qiResult').innerHTML = '<div class="form-note">사진에서 날짜·금액을 찾지 못했습니다. 내용을 직접 적어 주세요 — 사진은 그대로 첨부됩니다.</div>';
         return;
       }
-      $('#qiText').value = parts.join(' ');
-      showToast('사진에서 ' + parts.length + '개 항목을 읽었습니다', 'ok');
-      analyzeQuick();
+      S.ocrQueue = recs.slice(1);
+      S.ocrTotal = recs.length;
+      applyOcrRecord(recs[0], 1);
     } catch (err) {
       $('#qiResult').innerHTML = '<div class="form-note">사진 분석 실패: ' + esc(err.message) + '<br>사진은 첨부된 상태이니 내용을 직접 적어 등록할 수 있습니다.</div>';
     }
+  }
+
+  function ocrRecordToText(j) {
+    const parts = [];
+    if (j.date) parts.push(j.date);
+    if (j.station) parts.push(j.station);
+    if (j.amount) parts.push(String(j.amount) + '원');
+    if (j.unitPrice) parts.push(String(j.unitPrice) + '원/L');
+    if (j.liters) parts.push(String(j.liters) + 'L');
+    if (j.odometer) parts.push(String(j.odometer) + 'km');
+    if (j.item) parts.push(j.item);
+    return parts.join(' ');
+  }
+
+  function applyOcrRecord(j, seq) {
+    const txt = ocrRecordToText(j);
+    const pi = Number(j.photo);
+    S.ocrSeq = seq;
+    S.ocrPhotoIdx = (S.ocrTotal > 1 && pi >= 1 && pi <= S.quickPhotos.length) ? pi - 1 : null;
+    if (!txt.trim()) {
+      $('#qiText').value = '';
+      $('#qiResult').innerHTML = '<div class="form-note">' + seq + '/' + S.ocrTotal + '번째 사진에서 날짜·금액을 찾지 못했습니다. 내용을 직접 적어 주세요.</div>';
+      return;
+    }
+    $('#qiText').value = txt;
+    showToast(S.ocrTotal > 1
+      ? '영수증 ' + S.ocrTotal + '건 읽음 · ' + seq + '/' + S.ocrTotal + '번째'
+      : '사진에서 ' + txt.split(' ').length + '개 항목을 읽었습니다', 'ok');
+    analyzeQuick();
   }
 
   function photoRowHTML(r, kind) {
@@ -1106,7 +1148,7 @@
   });
 
   // 노출 (테스트용)
-  window.APP = { S, renderAll, ask, openQuickInput, analyzeQuick, saveQuickDraft, doExportXlsx, selectVehicle, boot };
+  window.APP = { S, renderAll, ask, openQuickInput, analyzeQuick, saveQuickDraft, runQuickOCR, doExportXlsx, selectVehicle, boot };
 
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', boot);
   else boot();

@@ -239,6 +239,26 @@ mark{background:#ffe9a8;color:inherit;border-radius:3px;padding:0 1px}
 .pview-scroll::-webkit-scrollbar{display:none}
 .pview-scroll img{flex:0 0 100%;width:100%;height:100%;object-fit:contain;scroll-snap-align:center}
 
+/* AI 비서 플로팅 */
+.afab{position:fixed;right:max(14px,calc(50vw - 226px));bottom:calc(88px + var(--safe-b));z-index:60;width:52px;height:52px;border-radius:50%;border:0;background:linear-gradient(145deg,#4b7bf5,#2b57e6 60%,#7a53d6);color:#fff;font-size:22px;box-shadow:0 10px 24px rgba(43,87,230,.42);cursor:pointer;display:grid;place-items:center}
+.afab:active{transform:scale(.93)}
+.apanel-wrap{position:fixed;inset:0;z-index:70}
+.apanel-backdrop{position:absolute;inset:0;background:rgba(15,22,40,.4)}
+.apanel{position:absolute;left:12px;right:12px;bottom:calc(88px + var(--safe-b));max-width:456px;margin:0 auto;background:#fff;border-radius:18px;box-shadow:var(--shadow-lg);display:flex;flex-direction:column;max-height:64vh;padding:12px 13px;animation:up .22s cubic-bezier(.2,.9,.3,1)}
+.apanel-head{display:flex;gap:9px;align-items:center;margin-bottom:8px}
+.apanel-ico{width:30px;height:30px;border-radius:10px;background:linear-gradient(145deg,#4b7bf5,#7a53d6);display:grid;place-items:center;font-size:15px;flex:0 0 auto}
+.apanel-title{font-size:14px;font-weight:850}
+.apanel-sub{font-size:11px;color:var(--ink3)}
+.apanel-head .icon-btn{background:#f1f4fa;color:var(--ink2);width:30px;height:30px;border-radius:9px;font-size:13px;flex:0 0 auto}
+.apanel-log{display:flex;flex-direction:column;gap:8px;overflow-y:auto;min-height:110px;max-height:42vh;padding:2px 0 6px}
+.acard{border:1px solid #dbe6ff;background:#f7faff;border-radius:11px;padding:9px 10px;margin-top:7px}
+.acard .at{font-size:12px;font-weight:800;margin-bottom:4px}
+.acard .al{font-size:11.8px;color:var(--ink2);line-height:1.55;white-space:pre-wrap}
+.acard .abtns{display:flex;gap:6px;margin-top:8px}
+.acard .abtns .mini{flex:1;padding:7px 9px}
+.acard.done{border-color:#bfe8d7;background:#f2fbf7}
+.acard.canceled{opacity:.65}
+
 /* misc */
 .spin{display:inline-block;width:13px;height:13px;border:2px solid rgba(255,255,255,.4);border-top-color:#fff;border-radius:50%;animation:sp .7s linear infinite}
 @keyframes sp{to{transform:rotate(360deg)}}

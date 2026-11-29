@@ -74,7 +74,7 @@
     const end = today < next ? today : C.addDays(next, -1);
     const logs = [...db().fuelLogs(v.id), ...db().maintLogs(v.id)];
     // 폼에서 파생된 차량 헤더는 원본이 삭제/정정된 뒤의 두 번째 실측값이 아니다.
-    if (!/기록에서 갱신/.test(v.odometerSource || '')) logs.push({ date: v.odometerDate, odometer: v.odometer, odometerEstimated: v.odometerEstimated });
+    const base = global.SERVICE.directReading(v); if (base) logs.push(base);
     const points = logs
       .filter(l => validDate(l.date) && actualOdo(l) != null).map(l => ({ date: l.date, km: actualOdo(l) }))
       .sort((a, b) => a.date.localeCompare(b.date) || a.km - b.km);

@@ -6,8 +6,10 @@
   const STORE = 'kv';
   const KEY = 'state';
   const LS_KEY = 'car-log-pwa-state';
-  const SCHEMA = 5;
+  const SCHEMA = 6;
   const B = global.BOOK, C = global.CORE;
+
+  const D = global.SERVICE;
 
   let dbPromise = null;
   let state = null;
@@ -80,10 +82,30 @@
       if (sources.has(key)) return true;
       sources.add(key); return false;
     })) throw new Error('지출 또는 납부 연결 형식이 올바르지 않습니다.');
+    // v5의 schedules.last*는 마지막으로 *입력한* 기록의 사본일 수 있다.
+    // 원본은 보존하되 제조사 기준이나 확인된 작업 이력으로 자동 승격하지 않는다.
+    for (const v of s.vehicles) {
+      if (v.serviceProfile === undefined) {
+        const seed = global.SEED.VEHICLES.find(x => x.id === v.id && x.fullName === v.fullName && x.engine === v.engine && x.year === v.year && x.transmission === v.transmission && x.drive === v.drive);
+        v.serviceProfile = seed ? seed.serviceProfile : '';
+      }
+      if (v.serviceProfile && !Object.hasOwn(D.profiles, v.serviceProfile)) throw Error('차량 설명서 종류를 확인해 주세요.');
+      if (v.serviceBases && Object.entries(v.serviceBases).some(([k, b]) => !validBase(k, b))) throw Error('정비 기준 기록 형식이 올바르지 않습니다.');
+      if (v.oilWarning && !validSignal(v.oilWarning)) throw Error('계기판 기록 형식이 올바르지 않습니다.');
+    }
+    const userRules = new Set(), ruleIds = new Set();
+    for (const r of s.schedules.filter(r => r.kind === 'userManual')) {
+      const id = JSON.stringify([r.vehicleId, r.item, r.action]);
+      if (!s.vehicles.some(v => v.id === r.vehicleId) || typeof r.id !== 'string' || !r.id || ruleIds.has(r.id) || !D.validRule(r) || userRules.has(id)) throw Error('차량별 사용자 정비 주기를 확인해 주세요.');
+      userRules.add(id); ruleIds.add(r.id);
+    }
     s.fuelLogs.forEach(f => { f.fillType = B.fillType(f.fillType); });
     s.maintLogs.forEach(m => {
+      if (m.id === 'm_ray_2610_3' && m.nextMonthOnly == null && m.nextDate === '2028-10-01' && /2028-10/.test(m.note)) m.nextMonthOnly = true;
       if (m.id === 'm_col_2511' && m.outOfPocket === undefined && /자기부담 50만원/.test(m.note)) m.outOfPocket = 500000;
     });
+    // 이전 앱에서 삭제한 주유/정비 거리가 헤더에만 남았을 수도 있다. 원본에서 복원한다.
+    s.vehicles.forEach(v => syncMeter(v, s));
     s.reminders.filter(B.isFollowUp).forEach(r => {
       if (!r.followUp) {
         // 구버전의 '확인 완료'는 수리 완료가 아니다. 이전 표시 시각은 보존한다.
@@ -336,69 +358,82 @@
     persist();
   }
 
-  function addFuel(rec) {
-    rec.id = rec.id || global.CORE.uid('f');
-    rec.fillType = B.fillType(rec.fillType);
-    state.fuelLogs.push(rec);
-    // 차량 주행거리는 뒤로 가지 않게 갱신
-    const v = vehicle(rec.vehicleId);
-    if (v && rec.odometer && (!v.odometer || rec.odometer >= v.odometer)) {
-      v.odometer = Number(rec.odometer);
-      v.odometerDate = rec.date;
-      v.odometerEstimated = !!rec.odometerEstimated;
-      v.odometerSource = '주유 기록에서 갱신';
-      v.odometerStale = false;
-    }
-    persist();
-    return rec;
+  // 헤더를 자동 갱신해도 마지막 독립 계기판 확인값은 잃지 않는다. 원본 수정·삭제 시 다시 계산한다.
+  function syncMeter(v, s) {
+    const base = D.directReading(v);
+    const point = D.latestReading(v, s.fuelLogs, s.maintLogs, C.todayISO());
+    if (!point && !/기록에서 갱신/.test(v.odometerSource || '')) return;
+    const header = point || base;
+    v.meterBase = point && /기록에서 갱신/.test(point.source) ? base : null;
+    v.odometer = header?.odometer ?? null;
+    v.odometerDate = header?.date || null;
+    v.odometerSource = header?.source || '';
+    v.odometerEstimated = !!header?.odometerEstimated;
+    v.odometerStale = !!header?.stale;
   }
-  function updateFuel(id, patch) {
-    const i = state.fuelLogs.findIndex(f => f.id === id);
+  const refreshMeter = id => syncMeter(vehicle(id), state);
+  function addLog(collection, rec, prefix) {
+    requireVehicle(rec.vehicleId);
+    rec.id = rec.id || C.uid(prefix);
+    state[collection].push(rec);
+    refreshMeter(rec.vehicleId); persist(); return rec;
+  }
+  function updateLog(collection, id, patch) {
+    const list = state[collection], i = list.findIndex(x => x.id === id);
     if (i < 0) return null;
-    state.fuelLogs[i] = Object.assign({}, state.fuelLogs[i], patch);
-    state.fuelLogs[i].fillType = B.fillType(state.fuelLogs[i].fillType);
-    persist();
-    return state.fuelLogs[i];
+    const old = list[i];
+    if (patch.vehicleId && patch.vehicleId !== old.vehicleId) throw Error('다른 차량으로 기록을 옮길 수 없습니다.');
+    list[i] = { ...old, ...patch, id, vehicleId: old.vehicleId };
+    refreshMeter(old.vehicleId); persist(); return list[i];
   }
-  function removeFuel(id) {
-    state.fuelLogs = state.fuelLogs.filter(f => f.id !== id);
-    persist();
+  function removeLog(collection, id) {
+    const i = state[collection].findIndex(x => x.id === id); if (i < 0) return;
+    const [old] = state[collection].splice(i, 1); refreshMeter(old.vehicleId); persist();
   }
+  function addFuel(r) { r.fillType = B.fillType(r.fillType); return addLog('fuelLogs', r, 'f'); }
+  function updateFuel(id, patch) { return updateLog('fuelLogs', id, patch.fillType === undefined ? patch : { ...patch, fillType: B.fillType(patch.fillType) }); }
+  function removeFuel(id) { removeLog('fuelLogs', id); }
+  function addMaint(r) { return addLog('maintLogs', r, 'm'); }
+  function updateMaint(id, patch) { return updateLog('maintLogs', id, patch); }
+  function removeMaint(id) { removeLog('maintLogs', id); }
 
-  function addMaint(rec) {
-    rec.id = rec.id || global.CORE.uid('m');
-    state.maintLogs.push(rec);
-    // 소모품 주기 자동 갱신
-    if (rec.itemKey && rec.date) {
-      state.schedules.forEach(s => {
-        if (s.vehicleId === rec.vehicleId && s.item === rec.itemKey) {
-          if (rec.odometer) s.lastKm = Number(rec.odometer);
-          s.lastDate = rec.date;
-          s.lastShop = rec.shop || '';
-        }
-      });
-    }
-    const v = vehicle(rec.vehicleId);
-    if (v && rec.odometer && (!v.odometer || rec.odometer >= v.odometer)) {
-      v.odometer = Number(rec.odometer);
-      v.odometerDate = rec.date;
-      v.odometerEstimated = false;
-      v.odometerSource = '정비 기록에서 갱신';
-      v.odometerStale = false;
-    }
-    persist();
-    return rec;
+  function validBase(k, b) {
+    const [item, action] = k.split(':');
+    return k === D.key(item, action) && Object.hasOwn(global.SEED.CONSUMABLES, item) && Object.hasOwn(D.actions, action) && b &&
+      (!b.date || B.validDate(b.date)) && (b.km == null || D.kmValue(b.km) != null) && (b.date || b.km != null) && B.validDate(b.confirmedOn);
   }
-  function updateMaint(id, patch) {
-    const i = state.maintLogs.findIndex(m => m.id === id);
-    if (i < 0) return null;
-    state.maintLogs[i] = Object.assign({}, state.maintLogs[i], patch);
-    persist();
-    return state.maintLogs[i];
+  async function saveServiceBase(vid, id, input) {
+    requireVehicle(vid);
+    const v = vehicle(vid), bases = { ...v.serviceBases }, r = D.ruleList(v, schedules(vid)).find(r => r.id === id);
+    if (!r) throw Error('이 차량의 정비 기준을 찾지 못했습니다.');
+    const k = D.key(r.item, r.action);
+    if (input) {
+      const b = { date: input.date || null, km: input.km ?? null, first: !!input.first, confirmedOn: C.todayISO() };
+      if (!validBase(k, b) || b.date > b.confirmedOn) throw Error('실제 확인한 과거 날짜 또는 0 이상의 계기판 km를 입력하세요.');
+      bases[k] = b;
+    } else delete bases[k];
+    await storeChanges([state.vehicles, v, { ...v, serviceBases: bases }]);
   }
-  function removeMaint(id) {
-    state.maintLogs = state.maintLogs.filter(m => m.id !== id);
-    persist();
+  function validSignal(s) { return B.validDate(s.date) && (!s.type || ['warning', 'reset'].includes(s.type)) && (s.km == null || D.kmValue(s.km) != null); }
+  async function setOilWarning(vid, input) {
+    requireVehicle(vid);
+    const v = vehicle(vid), oil = D.rows(vid).find(r => r.monitor);
+    if (!oil || input && (!validSignal(input) || input.date > C.todayISO() || input.date < (oil.lastDate || '') || input.type !== 'reset' && input.km != null && oil.lastKm != null && input.km < oil.lastKm)) throw Error('오일 교환 이후 직접 확인한 계기판 표시일과 km를 입력하세요.');
+    const oilWarning = input ? { date: input.date, km: input.type === 'reset' ? null : input.km, type: input.type || 'warning', after: oil.baseId } : null;
+    await storeChanges([state.vehicles, v, { ...v, oilWarning }]);
+  }
+  async function saveServiceRule(vid, input, id) {
+    requireVehicle(vid);
+    const list = schedules(vid).filter(s => s.kind === 'userManual'), old = id && list.find(s => s.id === id);
+    if (id && !old) throw Error('이 차량의 사용자 주기를 찾지 못했습니다.');
+    if (!input && !old) throw Error('삭제할 주기가 없습니다.');
+    let next = null;
+    if (input) {
+      const { item, action, km, months, firstKm, firstMonths, source } = input;
+      next = { id: id || C.uid('rule'), kind: 'userManual', vehicleId: vid, item, action, km, months, firstKm, firstMonths, source: String(source || '').trim() };
+      if (!D.validRule(next) || list.some(s => s !== old && s.item === item && s.action === action)) throw Error('중복되지 않는 항목·작업, 양의 정수 주기와 설명서 출처를 입력하세요.');
+    }
+    await storeChanges([state.schedules, old, next]);
   }
 
   function addVehicle(v) {
@@ -410,7 +445,12 @@
   function updateVehicle(id, patch) {
     const i = state.vehicles.findIndex(v => v.id === id);
     if (i < 0) return null;
-    state.vehicles[i] = Object.assign({}, state.vehicles[i], patch);
+    const old = state.vehicles[i];
+    state.vehicles[i] = { ...old, ...patch, id };
+    if (['odometer','odometerDate'].some(k => k in patch && patch[k] !== old[k]) || patch.odometerSource === '직접 입력') {
+      Object.assign(state.vehicles[i], { meterBase: null, odometerStale: false, odometerEstimated: false, odometerSource: '직접 입력' });
+      refreshMeter(id);
+    }
     persist();
     return state.vehicles[i];
   }
@@ -490,6 +530,7 @@
     vehicles, vehicle, fuelLogs, maintLogs, schedules, reminders, linkableReminders, settings, setSetting,
     addFuel, updateFuel, removeFuel, addMaint, updateMaint, removeMaint,
     addVehicle, updateVehicle, removeVehicle, removeReminder, setReminderDone: inOrder(setReminderDone),
+    saveServiceRule: inOrder(saveServiceRule), saveServiceBase: inOrder(saveServiceBase), setOilWarning: inOrder(setOilWarning),
     documents, saveDocument: inOrder(saveDocument), removeDocument: inOrder(removeDocument), linkDocument: inOrder(linkDocument),
     expenses, paymentFor, evidenceOwner, assignPayment: inOrder(assignPayment), saveExpense: inOrder(saveExpense), removeExpense: inOrder(removeExpense), saveFollowUp: inOrder(saveFollowUp),
     exportJSON, importJSON: inOrder(importJSON), reset: inOrder(reset), storageEstimate, SCHEMA

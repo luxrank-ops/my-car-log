@@ -50,15 +50,25 @@
     for (const ch of line) { const n = enc.encode(ch).length; if (bytes + n > 75) { out += '\r\n '; bytes = 1; } out += ch; bytes += n; }
     return out;
   }
-  function calendar(v, r) {
-    const due = r && B.nextDue(r);
-    if (!r || v.id !== r.vehicleId || !B.validDate(due)) throw new Error('확인한 일정과 기한이 필요합니다.');
+  function calendars(entries, alarmDays = [7, 1]) {
+    if (!entries.length) throw Error('내보낼 날짜가 없습니다.');
     const day = s => s.replace(/-/g, ''), stamp = new Date().toISOString().replace(/[-:]/g, '').replace(/\.\d{3}Z$/, 'Z');
-    return ['BEGIN:VCALENDAR', 'VERSION:2.0', 'PRODID:-//My Car Log//Deadlines KO//EN', 'CALSCALE:GREGORIAN', 'BEGIN:VEVENT',
-      'UID:' + encodeURIComponent(v.id) + '.' + encodeURIComponent(r.id) + '@my-car-log', 'DTSTAMP:' + stamp,
-      'DTSTART;VALUE=DATE:' + day(due), 'DTEND;VALUE=DATE:' + day(C.addDays(due, 1)), 'SUMMARY:' + escape(v.name + ' · ' + r.title),
-      ...[7, 1].flatMap(n => ['BEGIN:VALARM', 'ACTION:DISPLAY', 'TRIGGER:-P' + n + 'D', 'DESCRIPTION:' + escape('차량 일정 D-' + n + ': ' + r.title), 'END:VALARM']),
-      'END:VEVENT', 'END:VCALENDAR', ''].map(fold).join('\r\n');
+    const alarms = [...new Set(alarmDays)].filter(n => Number.isSafeInteger(n) && n >= 0);
+    const events = entries.flatMap(({ v, r }) => {
+      const due = r && B.nextDue(r);
+      if (!r || v.id !== r.vehicleId || !B.validDate(due)) throw new Error('확인한 일정과 기한이 필요합니다.');
+      return ['BEGIN:VEVENT', 'UID:' + encodeURIComponent(v.id) + '.' + encodeURIComponent(r.id) + '@my-car-log', 'DTSTAMP:' + stamp,
+        'DTSTART;VALUE=DATE:' + day(due), 'DTEND;VALUE=DATE:' + day(C.addDays(due, 1)), 'SUMMARY:' + escape(v.name + ' · ' + r.title),
+        ...alarms.flatMap(n => ['BEGIN:VALARM', 'ACTION:DISPLAY', n ? 'TRIGGER:-P' + n + 'D' : 'TRIGGER:PT0M', 'DESCRIPTION:' + escape('차량 일정 ' + (n ? 'D-' + n : '당일') + ': ' + r.title), 'END:VALARM']), 'END:VEVENT'];
+    });
+    return ['BEGIN:VCALENDAR', 'VERSION:2.0', 'PRODID:-//My Car Log//Deadlines KO//EN', 'CALSCALE:GREGORIAN', ...events, 'END:VCALENDAR', ''].map(fold).join('\r\n');
   }
-  global.NOTICE = { draft, suggest, calendar };
+  const calendar = (v, r, days) => calendars([{ v, r }], days);
+  function downloadCalendars(entries, alarmDays, name) {
+    const href = URL.createObjectURL(new Blob([calendars(entries, alarmDays)], { type: 'text/calendar;charset=utf-8' }));
+    const a = document.createElement('a'); a.href = href; a.download = name;
+    document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(href), 60000);
+  }
+  const downloadCalendar = (v, r, days) => downloadCalendars([{ v, r }], days, '차량일정-' + B.nextDue(r) + '.ics');
+  global.NOTICE = { draft, suggest, calendar, downloadCalendar, downloadCalendars };
 })(typeof window !== 'undefined' ? window : globalThis);

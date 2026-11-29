@@ -1,5 +1,5 @@
 /* sw.js — 오프라인 100% 동작 (앱 셸 캐시 우선) */
-const VERSION = 'car-log-v1.5.0';
+const VERSION = 'car-log-v1.6.0';
 const CORE_ASSETS = [
   './',
   './index.html',
@@ -10,6 +10,8 @@ const CORE_ASSETS = [
   './js/library.js',
   './js/book.js',
   './js/notice.js',
+  './js/service-rules.js',
+  './js/service.js',
   './js/db.js',
   './js/tasks.js',
   './js/parser.js',
@@ -18,6 +20,7 @@ const CORE_ASSETS = [
   './js/xlsx-export.js',
   './js/library-ui.js',
   './js/book-ui.js',
+  './js/service-ui.js',
   './js/app.js',
   './vendor/xlsx.full.min.js',
   './manifest.json',
@@ -36,7 +39,7 @@ self.addEventListener('install', event => {
 
 self.addEventListener('activate', event => {
   event.waitUntil(
-    caches.keys().then(keys => Promise.all(keys.filter(k => k !== VERSION).map(k => caches.delete(k))))
+    caches.keys().then(keys => Promise.all(keys.filter(k => k.startsWith('car-log-v') && k !== VERSION).map(k => caches.delete(k))))
       .then(() => self.clients.claim())
   );
 });
@@ -66,4 +69,17 @@ self.addEventListener('fetch', event => {
       }).catch(() => caches.match('./index.html'));
     })
   );
+});
+
+// 알림은 실행 중인 앱의 판정 결과만 표시한다. 백그라운드 타이머·예약 푸시는 없다.
+self.addEventListener('notificationclick', event => {
+  if (event.notification.data?.kind !== 'service-due') return;
+  event.notification.close();
+  event.waitUntil((async () => {
+    const scope = new URL(self.registration.scope);
+    const pages = await self.clients.matchAll({ type: 'window' });
+    const page = pages.find(c => c.url.startsWith(scope.href));
+    if (page) { await page.focus(); page.postMessage({ kind: 'service-due' }); }
+    else await self.clients.openWindow(new URL('./?service=due', scope).href);
+  })());
 });

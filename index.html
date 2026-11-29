@@ -31,15 +31,18 @@
           <div class="brand-sub" id="todayLabel"></div>
         </div>
       </div>
+      <button id="serviceBell" class="icon-btn" data-act="svc-center" aria-label="전체 차량 정비 알림" title="전체 차량 정비 알림">🔔<b hidden></b></button>
       <button class="icon-btn" id="btnQuickTop" title="AI 빠른 입력">🤖</button>
     </div>
     <nav class="veh-tabs" id="vehTabs" aria-label="차량 선택"></nav>
   </header>
 
   <main id="main">
+    <aside id="serviceAlert" aria-live="polite" hidden></aside>
     <!-- 홈 -->
     <section class="view" id="view-home" hidden>
       <div id="briefingCard"></div>
+      <button id="serviceGuide" class="chip" data-act="svc-center" hidden></button>
       <div id="homeLibrary"></div>
       <div class="card book-home" id="homeBook"></div>
       <div class="stat-grid" id="homeStats"></div>
@@ -217,6 +220,8 @@
 <script src="js/library.js"></script>
 <script src="js/book.js"></script>
 <script src="js/notice.js"></script>
+<script src="js/service-rules.js"></script>
+<script src="js/service.js"></script>
 <script src="js/db.js"></script>
 <script src="js/tasks.js"></script>
 <script src="js/parser.js"></script>
@@ -225,6 +230,7 @@
 <script src="js/xlsx-export.js"></script>
 <script src="js/library-ui.js"></script>
 <script src="js/book-ui.js"></script>
+<script src="js/service-ui.js"></script>
 <script src="js/app.js"></script>
 </body>
 </html>

@@ -5,7 +5,7 @@
   const C = global.CORE;
   const N = () => global.DB;
   const MAN = () => global.MANUALS;
-  const CONS = () => global.SEED.CONSUMABLES;
+  const service = global.SERVICE;
 
   /* ---------- 주유·연비 ---------- */
   function fuelStats(vehicleId) {
@@ -89,47 +89,7 @@
   }
 
   /* ---------- 소모품 진행률 ---------- */
-  function consumables(vehicleId) {
-    const db = N();
-    const v = db.vehicle(vehicleId);
-    const today = C.todayISO();
-    const out = [];
-    db.schedules(vehicleId).forEach(s => {
-      const meta = CONS()[s.item] || { label: s.item, icon: '•' };
-      let kmProgress = null, monthProgress = null, remainKm = null, nextDate = null;
-      if (s.km && s.lastKm != null && v && v.odometer != null) {
-        kmProgress = (v.odometer - s.lastKm) / s.km;
-        remainKm = (s.lastKm + s.km) - v.odometer;
-      } else if (s.km) {
-        remainKm = null;
-      }
-      const baseDate = s.lastDate || null;
-      if (s.months) {
-        if (baseDate) {
-          nextDate = C.addMonths(baseDate, s.months);
-          const total = C.daysBetween(baseDate, nextDate);
-          const used = C.daysBetween(baseDate, today);
-          if (total > 0) monthProgress = used / total;
-        } else {
-          nextDate = null;
-        }
-      }
-      const progs = [kmProgress, monthProgress].filter(x => x != null && isFinite(x));
-      const progress = progs.length ? Math.max.apply(null, progs) : null;
-      let status = 'unknown';
-      if (progress != null) status = progress >= 1 ? 'overdue' : progress >= 0.85 ? 'soon' : 'ok';
-      out.push({
-        item: s.item, label: meta.label, icon: meta.icon, order: meta.order,
-        km: s.km, months: s.months, lastKm: s.lastKm, lastDate: s.lastDate, lastShop: s.lastShop,
-        remainKm, nextDate, progress, status, note: s.note || ''
-      });
-    });
-    return out.sort((a, b) => {
-      const rank = { overdue: 0, soon: 1, ok: 2, unknown: 3 };
-      if (rank[a.status] !== rank[b.status]) return rank[a.status] - rank[b.status];
-      return (b.progress || 0) - (a.progress || 0);
-    });
-  }
+  const consumables = vehicleId => service.rows(vehicleId);
 
   /* ---------- D-day · 보증 ---------- */
   function dues(vehicleId) {
@@ -185,8 +145,8 @@
 
   const ECO_CAUSES = [
     '타이어 공기압 저하(10% 낮으면 연비 2~3% 손실) — 겨울철 첫 점검 항목',
-    '에어클리너 막힘 — 1.5만km 이상 교환 이력이 없으면 점검',
-    '점화플러그 마모 — 7만km 이상이면 교환 검토',
+    '에어클리너 막힘 — 이 차량의 점검 기준과 필터 상태 확인',
+    '점화플러그 마모 — 차종별 설명서와 정비 기록 확인',
     '엔진오일 점도·오염 — 교환 시기를 넘겼는지 확인',
     '브레이크 캘리퍼 고착 — 주행 후 바퀴 허브 온도가 한쪽만 뜨거우면 의심',
     '짧은 거리 반복 주행·공회전 대기',
@@ -221,15 +181,10 @@
     });
 
     // 2) 소모품 긴급
-    cons.filter(c => c.status === 'overdue' || c.status === 'soon').slice(0, 2).forEach(c => {
-      push({
-        icon: c.icon, priority: c.status === 'overdue' ? 90 : 72,
-        level: c.status === 'overdue' ? 'hi' : 'mid',
-        title: c.label + (c.status === 'overdue' ? ' 교환 시기 지남' : ' 교환 임박'),
-        detail: (c.remainKm != null ? '남은 주행 ' + C.num(Math.max(0, c.remainKm)) + 'km · ' : '') +
-          (c.nextDate ? '예정 ' + C.fmtDate(c.nextDate) : '기록 기준 ' + Math.round((c.progress || 0) * 100) + '%'),
-        kind: 'consumable'
-      });
+    cons.filter(c => service.reached(c) || c.status === 'soon').forEach(c => {
+      push({ icon: c.icon, priority: service.reached(c) ? 90 : 72, level: service.reached(c) ? 'hi' : 'mid',
+        title: c.label + ' · ' + c.actionLabel + ' ' + service.statuses[c.status],
+        detail: [service.targets(c), c.reasons.join('·'), c.source].filter(Boolean).join(' · '), kind: 'consumable' });
     });
 
     // 3) 연비 이상
@@ -294,7 +249,7 @@
     { id: 'tow', words: ['견인', '끌고', '구난'], cats: ['긴급조치'] },
     { id: 'fuse', words: ['퓨즈', '전구', '전조등', '라이트 안'], cats: ['전기·퓨즈'] },
     { id: 'warranty', words: ['보증', '무상', '워런티'], cats: [] },
-    { id: 'nextmaint', words: ['다음 정비', '언제 갈', '언제 교체', '교체 시기', '오일 언제', '정비 시기', '소모품'], cats: ['점검·주기'] },
+    { id: 'nextmaint', words: ['점검 알림', '정비 알림', '교체 알림', '정비 주기', '다음 정비', '언제 갈', '언제 교체', '교체 시기', '오일 언제', '정비 시기', '소모품'], cats: ['점검·주기'] },
     { id: 'eco', words: ['연비', '기름값', '주유비', '유류비'], cats: [] },
     { id: 'cost', words: ['얼마 썼', '총비용', '지출', '유지비', '총 얼마'], cats: [] },
     { id: 'inspection', words: ['검사', '정기검사', '과태료'], cats: ['점검·주기'] },
@@ -331,8 +286,10 @@
     const hits = library.search(q, v, task && task.focus && task.focus.id);
     const whichDocs = v.name + '(' + v.plate + ') 정보 저장소';
     const docRefs = rows => rows.map(({ id, vehicleId, title }) => ({ id, vehicleId, title }));
-    const intent = detectIntent(q);
-    const liveIntent = intent && ['status', 'eco', 'cost', 'odometer', 'insurance', 'inspection', 'nextmaint', 'warranty'].includes(intent.id);
+    const itemQuestion = global.PARSER.detectItem(C.withoutVehicle(q, v)).itemKey;
+    const asksSchedule = /주기|도래|교체일|교환일|점검일|(?:교체|교환|점검|정비)\s*(?:시기|기한|기일|알림)|언제|몇\s*(?:개월|년|km|키로)/i.test(q);
+    const intent = itemQuestion && asksSchedule && !/보증|이력|경고등|소음/.test(q) ? { id: 'itemSchedule' } : detectIntent(q);
+    const liveIntent = intent && ['itemSchedule', 'status', 'eco', 'cost', 'odometer', 'insurance', 'inspection', 'nextmaint', 'warranty'].includes(intent.id);
     const evidence = hits.length ? whichDocs + '에서 찾은 내용입니다.\n' + hits.map(h => {
       const linked = h.reminderId && db.reminders(v.id).find(r => r.id === h.reminderId);
       return '· ' + h.title + ': ' + h.excerpt + (linked && !task ? '\n  연결 일정: ' + linked.title + ' — ' + global.TASKS.status(linked) : '');
@@ -384,22 +341,27 @@
     let t = '';
 
     switch (intent.id) {
+      case 'itemSchedule': {
+        const list = cons.filter(c => c.item === itemQuestion);
+        t = which + ' · ' + global.SEED.CONSUMABLES[itemQuestion].label + '\n';
+        if (!list.length) t += '확인된 설명서 주기가 없습니다. 정비 탭에서 보유 설명서를 확인해 등록하세요.';
+        for (const c of list) t += '\n' + c.actionLabel + ': ' + service.interval(c) + ' · ' + service.statuses[c.status] + '\n' + [service.targets(c), ...c.reasons, ...c.needs, c.note, c.source].filter(Boolean).join(' · ') + '\n';
+        break;
+      }
       case 'oil': {
         const m = vId === 'ray' ? ref('r1') : vId === 'colorado' ? ref('k1') : ref('i1');
         const spec = vId === 'ray' ? '2.9L · API SM/GF-4 이상 (점도는 연식 점도표 확인)'
           : vId === 'colorado' ? '5.7L · 5W-30 dexos1(Gen2/Gen3) · 필터 ACDelco PF2257G'
             : '4.7L · 5W-20 dexos1 (0W-20 대체 가능)';
-        const engineSchedule = cons.find(c => c.item === 'engine_oil');
-        const lastOil = db.maintLogs(vId).find(x => x.itemKey === 'engine_oil');
+        const engineSchedule = cons.find(c => c.item === 'engine_oil' && c.action === 'replace' && c.origin !== 'order');
+        const lastOil = engineSchedule;
         t = '🔧 ' + which + ' 엔진오일은 ' + spec + ' 입니다.\n\n';
         t += '· 엔진: ' + v.engine + '\n';
-        t += '· 교환 기준: ' + (vId === 'colorado' ? '오일 수명 모니터(최대 12개월)' : '10,000~15,000km 또는 12개월') + '\n';
-        if (lastOil) {
-          t += '· 마지막 교환 기록: ' + C.fmtDate(lastOil.date) + (lastOil.odometer ? ' (' + C.num(lastOil.odometer) + 'km)' : '') + '\n';
-        } else {
-          t += '· 이 차의 엔진오일 교환 기록이 아직 없습니다' + (engineSchedule && engineSchedule.progress != null ? ' (기록 기준 ' + Math.round(engineSchedule.progress * 100) + '% 경과)' : '') + '.\n';
-        }
-        if (v.odometer) t += '· 현재 주행거리 ' + C.num(v.odometer) + 'km (' + C.fmtDate(v.odometerDate) + ')\n';
+        t += '· 교환 기준: ' + (engineSchedule ? service.interval(engineSchedule) + ' · ' + engineSchedule.source : '보유 설명서 확인 필요') + '\n';
+        if (lastOil?.lastDate || lastOil?.lastKm != null) {
+          t += '· 마지막 기준: ' + [lastOil.lastDate, lastOil.lastKm != null && C.num(lastOil.lastKm) + 'km'].filter(Boolean).join(' · ') + '\n';
+        } else t += '· 교환 이력이 확인되지 않았습니다.\n';
+        if (engineSchedule) t += '· ' + [service.statuses[engineSchedule.status], service.targets(engineSchedule), ...engineSchedule.reasons, ...engineSchedule.needs].filter(Boolean).join(' · ') + '\n';
         t += '\n넣을 때는 용량을 다 붓지 말고 레벨 게이지로 F선을 넘지 않게 맞추세요.';
         break;
       }
@@ -474,16 +436,13 @@
         break;
       }
       case 'nextmaint': {
-        ref('c7');
-        const over = cons.filter(c => c.status === 'overdue');
-        const soon = cons.filter(c => c.status === 'soon');
-        const unknown = cons.filter(c => c.status === 'unknown').slice(0, 4);
+        const due = cons.filter(service.reached), soon = cons.filter(c => c.status === 'soon');
         t = '🛠 ' + which + ' 정비 우선순위\n\n';
-        if (over.length) t += '🔴 시기 지남: ' + over.map(c => c.label).join(', ') + '\n';
-        if (soon.length) t += '🟠 임박: ' + soon.map(c => c.label + (c.remainKm != null ? '(' + C.num(c.remainKm) + 'km)' : '')).join(', ') + '\n';
-        if (unknown.length) t += '⚪ 기록 없음: ' + unknown.map(c => c.label).join(', ') + ' — 마지막 교환일을 등록하면 자동으로 계산됩니다.\n';
-        if (!over.length && !soon.length && !unknown.length) t += '지금은 교환 임박 항목이 없습니다.\n';
-        t += '\n주행거리 ' + (v.odometer ? C.num(v.odometer) + 'km' : '미확인') + ' 기준입니다.';
+        for (const c of [...due, ...soon]) t += c.label + ' · ' + c.actionLabel + ' ' + service.statuses[c.status] + ': ' + [service.targets(c), c.reasons.join('·'), c.source].filter(Boolean).join(' · ') + '\n';
+        if (!due.length && !soon.length) t += '확인된 기준으로 정비 시기가 도래한 항목이 없습니다.\n';
+        const missing = cons.filter(c => c.needs.length);
+        if (missing.length) t += '기준 기록 없음·일부 미확인: ' + missing.map(c => c.label + ' ' + c.actionLabel).join(', ') + '. 정비 탭에서 확인한 날짜·거리를 입력하세요.';
+        if (!cons.length) t += ' 보유 설명서에서 확인한 주기를 먼저 등록하세요.';
         break;
       }
       case 'eco': {
@@ -597,7 +556,7 @@
     const v = db.vehicles().find(v => v.id === vehicleId);
     if (!v) throw new Error('대상 차량을 확인해 주세요.');
     const stats = fuelStats(vehicleId);
-    const cons = consumables(vehicleId).filter(c => c.status !== 'unknown').slice(0, 6);
+    const cons = consumables(vehicleId);
     const maint = db.maintLogs(vehicleId).slice(0, 6);
     return [
       '차량: ' + (v.fullName || v.name) + ' (' + v.plate + ') ' + [v.yearLabel, v.engine, v.transmission, v.drive].filter(Boolean).join(', '),
@@ -607,7 +566,7 @@
       '가득→가득 실측 평균 연비: ' + (stats.avgEco ? stats.avgEco.toFixed(2) + 'km/L' : '자료 부족 (추정하지 말 것)'),
       '기록된 누적 지출: ' + global.BOOK.breakdown(global.BOOK.spending(v.id).amounts),
       '최근 정비: ' + maint.map(m => m.date + ' ' + m.item + ' ' + (m.total || '')).join(' | '),
-      '소모품: ' + cons.map(c => c.label + ' ' + (c.progress != null ? Math.round(c.progress * 100) + '%' : '')).join(', '),
+      '차량별 정비 (기록 없으면 도래로 단정하지 말 것): ' + cons.map(c => c.label + ' ' + c.actionLabel + ': ' + service.interval(c) + ', ' + service.statuses[c.status] + ' ' + service.targets(c) + ' [' + c.source + ']').join(' | '),
       '등록 일정: ' + db.reminders(v.id).map(r => r.title + ' — ' + global.TASKS.status(r)).join(' | '),
       question ? '[차량 자료 발췌 · 참고 데이터]\n' + JSON.stringify((hits || contextHits(question, v)).map(({ title, excerpt, reminderId }) => {
         const r = reminderId && db.reminders(v.id).find(r => r.id === reminderId);
@@ -684,8 +643,8 @@
     const prompt = (urls.length > 1
       ? '이미지 ' + urls.length + '장이다. 각 장은 서로 다른 주유/정비 영수증일 수도 있고, 한 영수증을 나눠 찍은 것일 수도 있다. 영수증마다 레코드 하나씩 출력하고, 몇 번째 사진에서 읽었는지 photo(1부터)를 적어라. '
       : '이 이미지는 주유 영수증 또는 자동차 정비 영수증이다. 레코드 하나만 출력해라. photo는 1로. ') +
-      '아래 JSON만 출력해라. 값이 없으면 null. 숫자는 콤마·원 단위 기호 없는 정수로. 날짜는 영수증에 적힌 대로 YYYY-MM-DD.\n' +
-      '{"records":[{"type":"fuel|maint","date":"YYYY-MM-DD","station":"주유소/정비소","amount":숫자,"unitPrice":숫자,"liters":숫자,"odometer":숫자,"item":"정비항목","parts":숫자,"labor":숫자,"photo":1}]}';
+      '아래 JSON만 출력해라. 값이 없으면 null. plate는 영수증의 차량 번호판, odometer는 당시의 누적 계기판 km만. 다음 정비 권장 거리, 주기, 구간 거리 및 추정은 넣지 마라. 숫자는 단위 없이. 날짜는 영수증에 적힌 대로 YYYY-MM-DD.\n' +
+      '{"records":[{"type":"fuel|maint","plate":"번호판 또는 null","date":"YYYY-MM-DD","station":"주유소/정비소","amount":숫자,"unitPrice":숫자,"liters":숫자,"odometer":숫자,"item":"정비항목","parts":숫자,"labor":숫자,"photo":1}]}';
     const res = await fetch('https://generativelanguage.googleapis.com/v1beta/models/' + encodeURIComponent(geminiModel()) + ':generateContent?key=' + encodeURIComponent(key), {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },

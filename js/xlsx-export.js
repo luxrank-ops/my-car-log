@@ -25,7 +25,7 @@
       const s = AI().fuelStats(v.id);
       const ms = db.maintLogs(v.id);
       rows.push([
-        v.plate, v.fullName || v.name, v.year, v.odometer || '', v.odometerDate || '',
+        v.plate, v.fullName || v.name, v.year, v.odometer ?? '', v.odometerDate || '',
         s.count, Math.round(s.totalAmount), C.round1(s.totalLiters),
         s.avgEco ? C.round2(s.avgEco) : '',
         ms.length, Math.round(C.sum(ms, m => m.total)),
@@ -63,7 +63,7 @@
     XLSX.utils.book_append_sheet(wb, ws2, '주유기록');
 
     /* 3) 정비기록 */
-    const mh = ['날짜', '차량', '정비 항목', '주행거리(km)', '정비소', '부품비(원)', '공임(원)', '부가세(원)', '합계(원)', '무상보증 만료', '다음 교체(km)', '다음 교체(날짜)', '영수증/메모', '부품명·품번', '실부담금(원)'];
+    const mh = ['날짜', '차량', '정비 항목', '주행거리(km)', '정비소', '부품비(원)', '공임(원)', '부가세(원)', '합계(원)', '무상보증 만료', '다음 권장(km)', '다음 권장(날짜/월)', '영수증/메모', '부품명·품번', '실부담금(원)'];
     const mr = [mh];
     const allM = [];
     vehicles.forEach(v => db.maintLogs(v.id).forEach(m => allM.push({ v, m })));
@@ -72,8 +72,8 @@
       mr.push([
         m.date, v.plate + ' ' + v.name, m.item || '', m.odometer != null ? m.odometer : '', m.shop || '',
         m.parts != null ? m.parts : '', m.labor != null ? m.labor : '', m.vat != null ? m.vat : '',
-        m.total != null ? m.total : '', m.warrantyUntil || '', m.nextKm || '', m.nextDate || '',
-        [m.invoice ? '일련번호 ' + m.invoice : '', m.note || ''].filter(Boolean).join(' · '), m.partName || '', m.outOfPocket ?? ''
+        m.total != null ? m.total : '', m.warrantyUntil || '', m.nextKm ?? '', m.nextMonthOnly && m.nextDate ? m.nextDate.slice(0, 7) : m.nextDate || '',
+        [m.odometerEstimated ? '주행거리 추정' : '', m.invoice ? '일련번호 ' + m.invoice : '', m.note || ''].filter(Boolean).join(' · '), m.partName || '', m.outOfPocket ?? ''
       ]);
     });
     const ws3 = sheetFromAoa(mr, [12, 16, 34, 13, 28, 12, 12, 11, 12, 13, 13, 13, 34]);
@@ -99,18 +99,11 @@
       return val == null ? '' : val;
     }))));
     cr.push([]);
-    cr.push(['소모품 주기', ...vehicles.map(() => '')]);
-    cr.push(['항목', ...vehicles.map(v => v.plate + ' ' + v.name)]);
-    const cons = global.SEED.CONSUMABLES;
-    Object.keys(cons).forEach(k => {
-      const row = [cons[k].label];
-      vehicles.forEach(v => {
-        const s = db.schedules(v.id).find(x => x.item === k);
-        if (!s) { row.push('-'); return; }
-        row.push((s.km ? C.num(s.km) + 'km' : '') + (s.km && s.months ? ' / ' : '') + (s.months ? s.months + '개월' : '') + (s.lastDate ? ' (최근 ' + s.lastDate + ')' : ' (기록 없음)'));
-      });
-      cr.push(row);
-    });
+    cr.push(['차량별 정비 알림', '항목·작업', '주기 / 다음 목표', '상태', '근거']);
+    vehicles.forEach(v => global.SERVICE.rows(v.id).forEach(r => {
+      cr.push([v.name, r.label + ' · ' + r.actionLabel, [global.SERVICE.interval(r), global.SERVICE.targets(r)].filter(Boolean).join(' → '),
+        [global.SERVICE.statuses[r.status], ...r.needs].join(' · '), r.source]);
+    }));
     const ws4 = sheetFromAoa(cr, [18, 30, 30, 30, 30]);
     XLSX.utils.book_append_sheet(wb, ws4, '차량정보');
 

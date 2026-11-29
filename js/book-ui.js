@@ -126,8 +126,7 @@
     function calendar(vid, id) {
       const v = car(vid), r = v && DB.linkableReminders(vid).find(r => r.id === id);
       if (!v || !r || !B.validDate(B.nextDue(r))) return showToast('확인된 기한을 찾지 못했습니다.', 'err');
-      const href = URL.createObjectURL(new Blob([global.NOTICE.calendar(v, r)], { type: 'text/calendar;charset=utf-8' }));
-      const a = document.createElement('a'); a.href = href; a.download = '차량일정-' + B.nextDue(r) + '.ics'; document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(href), 60000);
+      global.NOTICE.downloadCalendar(v, r);
       showToast('캘린더에서 .ics를 열고 D−7·D−1 알림을 확인하세요.');
     }
     function handle(t) {

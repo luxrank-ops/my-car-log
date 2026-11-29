@@ -5,7 +5,7 @@
   const $ = C.$, $$ = C.$$;
   const esc = C.esc, num = C.num, won = C.won, r1 = C.round1, fmtDate = C.fmtDate, fmtShort = C.fmtDateShort;
 
-  const S = { tab: 'home', vid: null, catVeh: 'all', cat: '전체', query: '', chat: [], sw: 'none', installPrompt: null, editing: null, quickPhotos: [], editPhotos: [], zoomPhotos: [], ocrQueue: null, ocrTotal: 0, ocrSeq: 0, ocrPhotoIdx: null };
+  const S = { tab: 'home', vid: null, catVeh: 'all', cat: '전체', query: '', chat: [], sw: 'none', installPrompt: null, editing: null, quickPhotos: [], editPhotos: [], zoomPhotos: [], ocrQueue: null, ocrTotal: 0, ocrSeq: 0, ocrPhotoIdx: null, agentChat: [], agentPending: {} };
   const MAX_PHOTOS = 4;
   let deferredPrompt = null;
 
@@ -61,6 +61,16 @@
     if (pv) pv.addEventListener('click', closePhotoViewer);
     const pvs = $('#photoViewScroll');
     if (pvs) pvs.addEventListener('scroll', updatePhotoCounter, { passive: true });
+    $('#agentFab').addEventListener('click', openAgent);
+    $('#agentClose').addEventListener('click', closeAgent);
+    $('#agentBackdrop').addEventListener('click', closeAgent);
+    $('#agentForm').addEventListener('submit', e => {
+      e.preventDefault();
+      const q = $('#agentInput').value.trim();
+      if (!q) return;
+      $('#agentInput').value = '';
+      sendAgent(q);
+    });
   }
 
   function onClick(e) {
@@ -99,6 +109,9 @@
       case 'ep-del': removeEditPhoto(Number(t.dataset.idx)); break;
       case 'ep-view': openPhotoViewer(S.editPhotos, Number(t.dataset.idx)); break;
       case 'view-photo': viewRecordPhotos(t.dataset.kind, id, Number(t.dataset.idx || 0)); break;
+      case 'agask': sendAgent(t.dataset.q); break;
+      case 'agent-ok': confirmAgentAction(id); break;
+      case 'agent-no': cancelAgentAction(id); break;
       case 'filter-veh': S.catVeh = id; renderManual(); break;
       case 'filter-cat': S.cat = id; renderManual(); break;
       case 'manual-clear': $('#manualSearch').value = ''; S.query = ''; S.cat = '전체'; S.catVeh = 'all'; renderManual(); break;
@@ -1113,6 +1126,155 @@
     });
   }
 
+  /* ================= AI 비서 (앱 컨트롤) ================= */
+  const AGENT_SUGGEST = ['주유 탭 열어줘', '11/28 5만원 송산주유소 주유 넣어줘', '엔진오일 교환 8만원 오토큐 정비 등록', '엑셀 내보내줘', '콜로라도로 바꿔줘', '연비 어때?'];
+
+  function openAgent() {
+    $('#agentWrap').hidden = false;
+    document.body.style.overflow = 'hidden';
+    $('#agentEngine').textContent = AI.geminiKey() ? 'Gemini 연결됨' : '오프라인 엔진';
+    if (!S.agentChat.length) {
+      S.agentChat.push({
+        role: 'a',
+        text: '안녕하세요! 말로 시키면 앱 안의 일을 바로 처리합니다.\n\n예) "주유 탭 열어줘"\n예) "11/28 5만원 송산주유소 주유 넣어줘"\n예) "엔진오일 교환 8만원 오토큐 정비 등록"\n예) "엑셀 내보내줘" · "설명서에서 공기압 찾아줘"' + (AI.geminiKey() ? '' : '\n\n지금은 오프라인 엔진으로 동작합니다. 설정에서 Gemini 키를 넣으면 더 자연스럽게 알아듣습니다.')
+      });
+    }
+    renderAgentLog();
+    setTimeout(() => { const el = $('#agentInput'); if (el) el.focus(); }, 120);
+  }
+  function closeAgent() {
+    $('#agentWrap').hidden = true;
+    if ($('#sheet').hidden) document.body.style.overflow = '';
+  }
+
+  function renderAgentLog() {
+    const log = $('#agentLog');
+    if (!log) return;
+    log.innerHTML = S.agentChat.map(m => {
+      if (m.role === 'q') return `<div class="msg q">${esc(m.text)}</div>`;
+      if (m.card) return `<div class="msg a" style="width:100%;max-width:100%">${agentCardHTML(m.card)}</div>`;
+      const refs = (m.refs || []).map(rid => {
+        const it = MAN.get(rid);
+        return it ? `<button data-act="ref" data-id="${esc(rid)}">📖 ${esc(it.title.slice(0, 18))}</button>` : '';
+      }).join('');
+      return `<div class="msg a">${esc(m.text)}${refs ? `<div class="mref">${refs}</div>` : ''}</div>`;
+    }).join('');
+    log.scrollTop = log.scrollHeight;
+    $('#agentSuggest').innerHTML = AGENT_SUGGEST.map(c => `<button data-act="agask" data-q="${esc(c)}">${esc(c)}</button>`).join('');
+  }
+
+  function agentCardHTML(card) {
+    const a = card.action;
+    const v = DB.vehicle(a.vehicleId || S.vid) || { name: '-' };
+    let title = '', lines = [];
+    if (a.do === 'add_fuel') {
+      title = '⛽ 주유 기록 등록';
+      lines = [
+        fmtDate(a.date) + ' · ' + esc(v.name),
+        esc(a.station || '주유소 미입력'),
+        won(a.amount) + (a.liters ? ' · ' + r1(a.liters) + 'L' : '') + (a.unitPrice ? ' · ' + num(a.unitPrice) + '원/L' : '') + (a.odometer ? ' · ' + num(a.odometer) + 'km' : '')
+      ];
+    } else if (a.do === 'add_maint') {
+      title = '🔧 정비 기록 등록';
+      lines = [
+        fmtDate(a.date) + ' · ' + esc(v.name),
+        esc(a.item || '정비') + (a.shop ? ' · ' + esc(a.shop) : ''),
+        (a.total ? won(a.total) : '금액 미입력') + (a.odometer ? ' · ' + num(a.odometer) + 'km' : '')
+      ];
+    }
+    const body = lines.filter(Boolean).join('\n');
+    if (card.status === 'done') {
+      return `<div class="acard done"><div class="at">${title}</div><div class="al">${body}</div><div class="al" style="margin-top:5px;color:#0b7a58;font-weight:800">✅ 등록했습니다</div></div>`;
+    }
+    if (card.status === 'canceled') {
+      return `<div class="acard canceled"><div class="at">${title}</div><div class="al">${body}</div><div class="al" style="margin-top:5px">취소했습니다</div></div>`;
+    }
+    return `<div class="acard"><div class="at">${title}</div><div class="al">${body}</div>
+      <div class="abtns"><button class="mini" data-act="agent-no" data-id="${card.id}">취소</button><button class="mini" style="background:#2b57e6;border-color:#2b57e6;color:#fff" data-act="agent-ok" data-id="${card.id}">등록</button></div></div>`;
+  }
+
+  async function sendAgent(q) {
+    q = String(q || '').trim();
+    if (!q) return;
+    S.agentChat.push({ role: 'q', text: q });
+    S.agentChat.push({ role: 'a', text: '⏳ 처리 중…' });
+    renderAgentLog();
+    let r;
+    try {
+      r = await window.AGENT.handle(q, { vehicles: DB.vehicles(), vehicleId: S.vid, today: C.todayISO() });
+    } catch (e) {
+      r = { say: '처리에 실패했습니다: ' + e.message, actions: [] };
+    }
+    S.agentChat.pop();
+    const writes = [];
+    (r.actions || []).forEach(a => { if (window.AGENT.isWrite(a)) writes.push(a); else runAgentAction(a); });
+    if (r.say) S.agentChat.push({ role: 'a', text: r.say, refs: r.refs });
+    writes.forEach(a => {
+      const card = { id: C.uid('ag'), action: a, status: 'pending' };
+      S.agentPending[card.id] = card;
+      S.agentChat.push({ role: 'a', card });
+    });
+    renderAgentLog();
+  }
+
+  function runAgentAction(a) {
+    switch (a.do) {
+      case 'navigate':
+        S.tab = a.tab; renderAll(); closeAgent();
+        showToast(window.AGENT.TABS[a.tab] + ' 화면으로 이동했습니다');
+        break;
+      case 'select_vehicle': {
+        const v = DB.vehicle(a.vehicleId);
+        selectVehicle(a.vehicleId);
+        closeAgent();
+        showToast((v ? v.name : '차량') + '로 전환했습니다');
+        break;
+      }
+      case 'export_xlsx': doExportXlsx(); break;
+      case 'export_json': doExportJson(); break;
+      case 'open_quick': closeAgent(); openQuickInput(); break;
+      case 'search_manual':
+        S.tab = 'manual'; S.query = a.query; renderAll();
+        closeAgent();
+        showToast('설명서에서 "' + a.query + '" 검색');
+        break;
+      default: break;
+    }
+  }
+
+  function confirmAgentAction(id) {
+    const card = S.agentPending[id];
+    if (!card || card.status !== 'pending') return;
+    const a = card.action;
+    if (a.do === 'add_fuel') {
+      const r = {
+        vehicleId: a.vehicleId || S.vid, date: a.date || C.todayISO(), odometer: a.odometer || null,
+        station: a.station || '', unitPrice: a.unitPrice || null, liters: a.liters || null,
+        amount: a.amount || null, note: a.note || ''
+      };
+      if (!r.liters && r.unitPrice) r.liters = Math.round((r.amount / r.unitPrice) * 1000) / 1000;
+      if (!r.unitPrice && r.liters) r.unitPrice = Math.round(r.amount / r.liters);
+      DB.addFuel(r);
+      showToast('주유 등록 · ' + won(r.amount), 'ok');
+    } else if (a.do === 'add_maint') {
+      DB.addMaint({
+        vehicleId: a.vehicleId || S.vid, date: a.date || C.todayISO(), item: a.item || '정비',
+        itemKey: a.itemKey || null, odometer: a.odometer || null, shop: a.shop || '',
+        parts: a.parts || null, labor: a.labor || null, vat: null, total: a.total || null,
+        warrantyUntil: null, nextKm: null, note: a.note || ''
+      });
+      showToast('정비 등록 · ' + (a.total ? won(a.total) : (a.item || '')), 'ok');
+    }
+    card.status = 'done';
+    renderAll();
+    renderAgentLog();
+  }
+
+  function cancelAgentAction(id) {
+    const card = S.agentPending[id];
+    if (card && card.status === 'pending') { card.status = 'canceled'; renderAgentLog(); }
+  }
+
   /* ================= 기타 ================= */
   let toastTimer;
   function showToast(msg, type) {
@@ -1148,7 +1310,7 @@
   });
 
   // 노출 (테스트용)
-  window.APP = { S, renderAll, ask, openQuickInput, analyzeQuick, saveQuickDraft, runQuickOCR, doExportXlsx, selectVehicle, boot };
+  window.APP = { S, renderAll, ask, openQuickInput, analyzeQuick, saveQuickDraft, runQuickOCR, doExportXlsx, selectVehicle, openAgent, closeAgent, sendAgent, boot };
 
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', boot);
   else boot();

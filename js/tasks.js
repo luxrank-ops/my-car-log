@@ -4,8 +4,8 @@
   'use strict';
   const C = global.CORE;
   const compact = s => String(s || '').normalize('NFKC').toLowerCase().replace(/[\s,.!?~]+/g, '');
-  const payable = r => r.kind === 'tax' || /납부|납입|요금 결제/.test(r.title);
-  const status = r => r.completedAt ? (payable(r) ? '납부 완료' : '완료') + ' · 기록 ' + r.completedAt : '미완료 · 기한 ' + r.due + ' (' + C.ddayLabel(r.due) + ')';
+  const payable = global.BOOK.payable;
+  const status = r => global.BOOK.isFollowUp(r) ? global.BOOK.stages[r.followUp.stage] + ' · 공식 조회 ' + (r.followUp.checkedOn || '미확인') : r.completedAt ? (payable(r) ? '납부 완료' : '완료') + ' · 기록 ' + r.completedAt : '미완료 · 기한 ' + r.due + ' (' + C.ddayLabel(r.due) + ')';
 
   // 동작의 종결부만 본다. 고지서를 '확인했어'와 돈을 '납부했어'는 다른 보고다.
   const past = '(?:했(?:어(?:요)?|습니다|다|음)?|함|하였습니다|됐(?:어(?:요)?|습니다|다))';
@@ -76,7 +76,10 @@
     if (payment && named.length < 2) hits = hits.filter(payable);
     if (dated) hits = hits.filter(r => r.due === dated[0]);
     if (dday) hits = hits.filter(r => C.dday(r.due) === Number(dday[1]));
-    if (money.length) hits = hits.filter(r => money.every(m => (String(r.title).match(/[\d,]+\s*원/g) || []).map(compact).includes(m)));
+    if (money.length) hits = hits.filter(r => {
+      const amount = global.BOOK.amountOf(r);
+      return money.length === 1 && (amount ? C.parseNum(money[0]) === amount : named.includes(r) && payable(r));
+    });
     if (hits.length !== 1) {
       const detail = hits.length ? '후보가 여러 건입니다. 일정 이름과 기한(YYYY-MM-DD)을 함께 말해 주세요.\n' + hits.map(r => '· ' + r.title + ' (' + r.due + ')').join('\n')
         : '어떤 일정인지 확인할 수 없습니다. 차량명과 홈에 표시된 일정 이름을 함께 말해 주세요.';
@@ -85,14 +88,17 @@
     const r = hits[0];
     const rest = titleKeys(r).reduce((s, key) => s.replaceAll(key, ''), subject);
     const sameAction = report === 'done' || (payable(r) ? report === 'paid' : report === '처리' || (report && r.title.includes(report)));
-    const canComplete = !readOnly && isBare(rest) && sameAction && !(payable(r) && report === 'done' && /확인|등록|수리/.test(rest));
-    return { vehicleId: v.id, focus: { vehicleId: v.id, id: r.id }, completeId: canComplete ? r.id : null,
-      text: which + ' · ' + r.title + '\n앱 기록: ' + status(r) + (r.completedAt ? ' (원래 기한 ' + r.due + ')' : '') +
+    const canComplete = !global.BOOK.isFollowUp(r) && !readOnly && isBare(rest) && sameAction && !(payable(r) && report === 'done' && /확인|등록|수리/.test(rest));
+    const expense = global.DB.paymentFor(v.id, r.id);
+    const costNote = !expense ? '' : '\n지출: ' + (expense.vehicleId ? global.DB.vehicle(expense.vehicleId).name : '차량 배정 대기') + ' · ' + (expense.amount ? C.won(expense.amount) : '금액 미확인');
+    return { vehicleId: v.id, focus: { vehicleId: v.id, id: r.id }, bookLink: expense ? { type: 'expense', vid: v.id, id: expense.id } : null, completeId: canComplete ? r.id : null,
+      amount: money.length === 1 ? C.parseNum(money[0]) : null, date: /어제/.test(subject) ? C.addDays(C.todayISO(), -1) : C.todayISO(),
+      text: which + ' · ' + r.title + '\n앱 기록: ' + status(r) + (r.completedAt ? ' (원래 기한 ' + r.due + ')' : '') + costNote +
         (!readOnly && !canComplete ? '\n완료한 작업을 특정하지 못해 변경하지 않았습니다.' : '') };
   }
 
   async function apply(p) {
-    const { reminder: r, changed } = await global.DB.setReminderDone(p.vehicleId, p.completeId, true);
+    const { reminder: r, changed, expense } = await global.DB.setReminderDone(p.vehicleId, p.completeId, true, p);
     const v = global.DB.vehicles().find(v => v.id === r.vehicleId);
     const label = payable(r) ? '납부 완료' : '완료';
     let text = v.name + '(' + v.plate + ') · ' + r.title + '\n' + (changed
@@ -100,7 +106,15 @@
       : '이미 ' + label + '로 기록된 일정입니다. 중복 반영하지 않았습니다.');
     const next = global.DB.reminders(v.id).filter(it => !it.completedAt).sort((a, b) => String(a.due).localeCompare(String(b.due)))[0];
     if (next) text += '\n남은 일정: ' + next.title + ' (' + next.due + ')';
-    return { text, vehicleId: v.id, focus: p.focus, changed };
+    const focus = { ...p.focus };
+    let bookLink;
+    if (expense) {
+      bookLink = { type: 'expense', vid: v.id, id: expense.id };
+      if (!expense.vehicleId) { text += '\n비용은 어느 차에 넣을까요? 차 이름으로 답하거나 지출·영수증을 열어 주세요. 배정 전에는 정산하지 않습니다.'; focus.paymentId = expense.id; }
+      else text += global.BOOK.completeExpense(expense) ? '\n' + global.DB.vehicle(expense.vehicleId).name + ' 지출 ' + C.won(expense.amount) + ' · ' + expense.date : '\n납부 금액 확인 대기 · 정산에서 제외했습니다.';
+      text += '\n앱에 남긴 기록이며 실제 결제를 실행하지 않습니다.';
+    }
+    return { text, vehicleId: v.id, focus, changed, bookLink };
   }
   global.TASKS = { plan, apply, status };
 })(typeof window !== 'undefined' ? window : globalThis);

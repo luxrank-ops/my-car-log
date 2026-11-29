@@ -12,32 +12,25 @@
     const db = N();
     const v = db.vehicle(vehicleId);
     const logs = db.fuelLogs(vehicleId).slice();
-    const rows = [];
-    let prev = null;
-    logs.forEach(l => {
-      let km = null, eco = null, costPerKm = null;
-      if (l.odometer != null && prev && prev.odometer != null) {
-        km = Number(l.odometer) - Number(prev.odometer);
-        if (km <= 0) km = null;
-        if (km && prev.liters) eco = km / Number(prev.liters);
-        if (km && l.amount) costPerKm = Number(l.amount) / km;
-      }
-      rows.push(Object.assign({}, l, { intervalKm: km, eco, costPerKm }));
-      prev = l;
+    const rows = global.BOOK.fuelRows(logs);
+    // 주유 주기 예측용 주행거리와 가득→가득 실연비 구간은 서로 다르다.
+    const gaps = logs.map((l, i) => {
+      const prev = i ? global.BOOK.actualOdo(logs[i - 1]) : null, odo = global.BOOK.actualOdo(l);
+      return prev != null && odo != null && odo > prev ? odo - prev : null;
     });
 
     const totalAmount = C.sum(logs, l => l.amount);
     const totalLiters = C.sum(logs, l => l.liters);
     const valid = rows.filter(r => r.eco != null);
     const kmSum = C.sum(valid, r => r.intervalKm);
-    const literSum = C.sum(valid.filter(r => r.intervalKm != null), r => (r.intervalKm != null ? prevLiters(rows, r) : 0));
+    const literSum = C.sum(valid, r => r.intervalLiters);
     const avgEco = literSum > 0 ? kmSum / literSum : null;
     const lastEco = valid.length ? valid[valid.length - 1].eco : null;
     const priorEcos = valid.slice(-5, -1).map(r => r.eco);
-    const baselineEco = priorEcos.length ? C.sum(priorEcos) / priorEcos.length : avgEco;
+    const baselineEco = priorEcos.length ? C.sum(priorEcos) / priorEcos.length : null;
 
     const daily = dailyKm(logs, v);
-    const intervals = rows.filter(r => r.intervalKm != null).map(r => r.intervalKm);
+    const intervals = gaps.filter(km => km != null);
     const avgIntervalKm = intervals.length ? C.sum(intervals) / intervals.length : null;
 
     // 다음 주유 예측
@@ -64,7 +57,7 @@
 
     const monthKey = C.monthKey(C.todayISO());
     const monthAmount = C.sum(logs.filter(l => C.monthKey(l.date) === monthKey), l => l.amount);
-    const monthKm = C.sum(rows.filter(r => C.monthKey(r.date) === monthKey), r => r.intervalKm || 0);
+    const monthKm = global.BOOK.monthDistance(v, monthKey);
 
     return {
       vehicle: v, logs, rows,
@@ -77,11 +70,6 @@
       firstDate: logs.length ? logs[0].date : null,
       lastDate: logs.length ? logs[logs.length - 1].date : null
     };
-  }
-
-  function prevLiters(rows, row) {
-    const i = rows.indexOf(row);
-    return i > 0 ? Number(rows[i - 1].liters) || 0 : 0;
   }
 
   function dailyKm(logs, v) {
@@ -152,9 +140,9 @@
     if (v.inspectionEnd) {
       list.push({ kind: 'inspection', icon: '🅿️', title: '정기검사', date: v.inspectionEnd, days: C.dday(v.inspectionEnd), note: '검사기간 ' + (v.inspectionWindow || '-') });
     }
-    if (v.insurance && v.insurance.end) {
-      list.push({ kind: 'insurance', icon: '🛡️', title: '보험 만기', date: v.insurance.end, days: C.dday(v.insurance.end), note: v.insurance.company + ' ' + v.insurance.policy });
-    }
+    const policy = global.BOOK.policyDeadline(v);
+    const policyRow = policy && db.reminders(v.id).find(r => r.id === policy.id || (r.title === policy.title && r.due === policy.due));
+    if (policy && !policyRow) list.push({ ...policy, virtual: true, icon: '🛡️', date: policy.due, days: C.dday(policy.due) });
     const wGroups = {};
     db.maintLogs(vehicleId).forEach(m => {
       if (!m.warrantyUntil) return;
@@ -173,8 +161,8 @@
       });
     });
     db.reminders(vehicleId).filter(r => !r.completedAt).forEach(r => {
-      const d = C.dday(r.due);
-      if (d != null && d <= 60) list.push({ kind: r.kind || 'task', icon: '📌', title: r.title, date: r.due, days: d, note: r.note, id: r.id });
+      const date = global.BOOK.nextDue(r), d = C.dday(date);
+      if (d != null && (d <= 60 || r === policyRow)) list.push({ kind: r.kind || 'task', icon: '📌', title: r.title, date, days: d, note: global.BOOK.isFollowUp(r) ? global.BOOK.stages[r.followUp.stage] + ' · ' + (r.note || '') : r.note, id: r.id });
     });
     return list.sort((a, b) => a.days - b.days);
   }
@@ -182,8 +170,8 @@
   /* ---------- 연비 이상 진단 ---------- */
   function fuelAnomaly(vehicleId) {
     const s = fuelStats(vehicleId);
-    if (s.lastEco == null || s.baselineEco == null) {
-      return { flagged: false, reason: 'no-data', text: '구간 연비를 계산하려면 주행거리가 있는 주유 기록이 3건 이상 필요합니다.' };
+    if (s.lastEco == null || s.baselineEco == null || s.rows[s.rows.length - 1].eco == null) {
+      return { flagged: false, reason: 'no-data', text: '가득→가득으로 확인된 최근 구간과 비교 구간이 있어야 연비 하락을 판단합니다.' };
     }
     const drop = (s.baselineEco - s.lastEco) / s.baselineEco;
     const flagged = drop >= 0.15;
@@ -201,7 +189,7 @@
     '점화플러그 마모 — 7만km 이상이면 교환 검토',
     '엔진오일 점도·오염 — 교환 시기를 넘겼는지 확인',
     '브레이크 캘리퍼 고착 — 주행 후 바퀴 허브 온도가 한쪽만 뜨거우면 의심',
-    '짧은 거리 반복 주행·공회전 대기 — 이 차의 일평균 32km 페이스에선 흔한 원인',
+    '짧은 거리 반복 주행·공회전 대기',
     '적재·루프박스·트레일러 — 공기저항과 무게 증가'
   ];
 
@@ -269,7 +257,7 @@
       push({
         icon: '✍️', priority: 74, level: 'mid',
         title: C.fmtDateShort(lastLog.date) + ' 주유의 주행거리가 비어 있습니다',
-        detail: '주행거리만 넣으면 그 구간 연비가 바로 계산됩니다.',
+        detail: '실제 계기판과 채움 상태를 기록하세요. 가득→가득 구간만 실연비로 계산합니다.',
         kind: 'fill-odometer'
       });
     }
@@ -334,6 +322,8 @@
     const q = String(question || '').trim();
     if (!q) return { text: '질문을 입력해 주세요.', refs: [] };
 
+    const report = global.BOOK.answer(q, vehicleId);
+    if (report) return report;
     const v = C.vehicleScope(q, db.vehicles(), vehicleId);
     if (!v) return { text: '차량을 특정하지 못했습니다. 등록된 번호판 하나를 지정해 주세요.', refs: [], intent: 'clarify' };
     const vId = v.id, library = global.LIBRARY;
@@ -349,7 +339,7 @@
     }).join('\n') : '';
     if (task || (evidence && (!liveIntent || library.isLibraryQuery(q)))) {
       return { text: [task && task.text, evidence].filter(Boolean).join('\n\n'), refs: [], docRefs: docRefs(hits),
-        vehicleId: vId, intent: task ? 'reminder' : 'document', focus: task && task.focus };
+        vehicleId: vId, intent: task ? 'reminder' : 'document', focus: task && task.focus, bookLink: task && task.bookLink };
     }
     if (library.isLibraryQuery(q)) {
       const docs = db.documents(vId), list = /목록|어떤|뭐|보여|전체|몇\s*건/.test(q) || /^(자료실|정보\s*저장소)$/.test(q);
@@ -499,12 +489,12 @@
       case 'eco': {
         ref('c2');
         if (vId === 'colorado' && !stats.count) {
-          t = '콜로라도는 주유 기록이 아직 없습니다. 주유할 때 주행거리를 함께 넣으면 다음부터 구간 연비와 일평균을 계산해 드립니다. 공식 복합연비는 4WD 7.9km/L입니다.';
+          t = '콜로라도는 주유 기록이 아직 없습니다. 가득 주유 시 계기판을 기록하고 중간 부분 주유량도 남기면 구간 연비를 계산합니다. 공식 복합연비는 4WD 7.9km/L입니다.';
           break;
         }
         t = '⛽ ' + which + ' 연비\n\n';
-        t += '· 평균 실연비 ' + (stats.avgEco ? C.round1(stats.avgEco) + 'km/L' : '계산 전') + ' (' + stats.count + '회 주유)\n';
-        t += '· 최근 구간 ' + (stats.lastEco ? C.round1(stats.lastEco) + 'km/L' : '-') + '\n';
+        t += '· 평균 실연비 ' + (stats.avgEco ? C.round1(stats.avgEco) + 'km/L' : '자료 부족 · 가득→가득 확인 필요') + ' (' + stats.count + '회 주유)\n';
+        t += '· 최근 유효 구간 ' + (stats.lastEco ? C.round1(stats.lastEco) + 'km/L' : '-') + '\n';
         t += '· 누적 주유비 ' + C.won(stats.totalAmount) + ' / ' + C.round1(stats.totalLiters) + 'L\n';
         t += '· 평균 단가 ' + (stats.avgUnitPrice ? Math.round(stats.avgUnitPrice) + '원/L' : '-') + '\n';
         t += '· 일평균 ' + (stats.dailyKm ? C.round1(stats.dailyKm) + 'km' : '-') + ' · 이번 달 ' + C.won(stats.monthAmount) + '\n';
@@ -515,12 +505,8 @@
         break;
       }
       case 'cost': {
-        const maintTotal = C.sum(db.maintLogs(vId), m => m.total);
-        t = '💰 ' + which + ' 지출 요약\n\n';
-        t += '· 주유 ' + stats.count + '회 ' + C.won(stats.totalAmount) + ' (' + C.round1(stats.totalLiters) + 'L)\n';
-        t += '· 정비 ' + db.maintLogs(vId).length + '건 ' + C.won(maintTotal) + '\n';
-        t += '· 합계 ' + C.won(stats.totalAmount + maintTotal) + '\n';
-        if (stats.avgEco) t += '\n1km당 연료비 약 ' + Math.round(stats.totalAmount / Math.max(1, kmCovered(stats))) + '원입니다.';
+        const spend = global.BOOK.spending(vId);
+        t = '💰 ' + which + ' 누적 지출 요약\n' + global.BOOK.breakdown(spend.amounts) + '\n합계 ' + C.won(spend.total) + ' (기록된 금액 기준)';
         break;
       }
       case 'inspection': {
@@ -598,13 +584,6 @@
     return { text, refs, docRefs: docRefs(hits), vehicleId: vId, intent: intent.id };
   }
 
-  function kmCovered(stats) {
-    const first = stats.rows.find(r => r.odometer != null);
-    const last = stats.rows.slice().reverse().find(r => r.odometer != null);
-    if (!first || !last) return 0;
-    return Number(last.odometer) - Number(first.odometer);
-  }
-
   /* ---------- Gemini (선택) ---------- */
   function geminiKey() { const s = N().settings(); return (s.geminiKey || '').trim(); }
   function geminiModel() { const s = N().settings(); return (s.geminiModel || 'gemini-3.1-flash-lite').trim(); }
@@ -624,8 +603,9 @@
       '차량: ' + (v.fullName || v.name) + ' (' + v.plate + ') ' + [v.yearLabel, v.engine, v.transmission, v.drive].filter(Boolean).join(', '),
       '주행거리: ' + v.odometer + 'km (' + v.odometerDate + ')',
       '검사 만료: ' + v.inspectionEnd + ' / 보험: ' + (v.insurance ? (v.insurance.company || '') + ' ' + (v.insurance.end || '기간 미확인') : '미확인'),
-      '최근 주유 기록: ' + stats.logs.slice(-5).map(l => l.date + ' ' + (l.odometer || '?') + 'km ' + l.liters + 'L ' + l.amount + '원').join(' | '),
-      '평균 실연비: ' + (stats.avgEco ? stats.avgEco.toFixed(2) : '없음') + 'km/L',
+      '최근 주유 기록: ' + stats.logs.slice(-5).map(l => l.date + ' ' + (l.odometer || '?') + 'km ' + l.liters + 'L ' + l.amount + '원 · ' + global.BOOK.fills[l.fillType]).join(' | '),
+      '가득→가득 실측 평균 연비: ' + (stats.avgEco ? stats.avgEco.toFixed(2) + 'km/L' : '자료 부족 (추정하지 말 것)'),
+      '기록된 누적 지출: ' + global.BOOK.breakdown(global.BOOK.spending(v.id).amounts),
       '최근 정비: ' + maint.map(m => m.date + ' ' + m.item + ' ' + (m.total || '')).join(' | '),
       '소모품: ' + cons.map(c => c.label + ' ' + (c.progress != null ? Math.round(c.progress * 100) + '%' : '')).join(', '),
       '등록 일정: ' + db.reminders(v.id).map(r => r.title + ' — ' + global.TASKS.status(r)).join(' | '),

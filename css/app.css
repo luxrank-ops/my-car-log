@@ -279,3 +279,40 @@ mark{background:#ffe9a8;color:inherit;border-radius:3px;padding:0 1px}
 .doc-text{white-space:pre-wrap;overflow-wrap:anywhere;background:#f7f9fe;padding:12px;border-radius:10px;margin:8px 0;font-size:13px}
 #docEditor{margin-top:12px}#docText{min-height:140px}#docFile{max-width:100%}#docRead{margin-bottom:10px}#docFileInfo,#docDownload,.sheet-head h3{overflow-wrap:anywhere}
 button:disabled{opacity:.6;cursor:wait}.task-history{border-top:1px solid var(--line);margin-top:8px;padding-top:9px;font-size:12px;color:var(--ink2)}.task-history summary{cursor:pointer;font-weight:700}.task-history .kv-row{align-items:center;margin-top:8px}.task-history small{display:block}.task-end{display:grid;justify-items:end;gap:4px;flex-shrink:0;align-self:center}
+
+/* 월 장부 · 정비소용 개인 메모 */
+.book-home{padding:0;overflow:hidden}
+.book-hero,.book-summary{background:#eef6f4;color:#194c44;padding:17px}
+.book-hero{display:flex;align-items:center;justify-content:space-between;gap:8px}
+.book-hero h2{margin:4px 0 0;font-size:14px}
+.book-kicker{font-weight:750;letter-spacing:.05em;font-size:10.5px;color:#437066}
+.book-total{font-size:25px;font-weight:800;letter-spacing:-.045em;margin:3px 0;font-variant-numeric:tabular-nums}
+.book-tools{display:flex;flex-wrap:wrap;gap:6px;margin:8px 0}
+.book-home .book-tools{padding:4px 12px}
+.book-tools .mini,.book-line .mini{white-space:normal}
+.book-summary{border-radius:14px;line-height:1.65}
+.book-cats{display:grid;grid-template-columns:repeat(auto-fit,minmax(80px,1fr));gap:6px;margin:12px 0}
+.book-cats>div{border:1px solid var(--line);border-radius:9px;padding:8px}
+.book-cats small,.book-cats b{display:block}
+.book-cats small,.book-line small,.book-line p,.paper-meta{color:var(--ink2)}
+.book-line{border-top:1px solid var(--line);padding:10px 0;font-size:13px;overflow-wrap:anywhere}
+.book-line p{margin:4px 0;font-size:12px}
+.book-line h4{margin:6px 0}
+.book-check{display:flex;align-items:center;gap:7px;font-size:12px;margin:10px 0}
+.book-check input{width:auto}
+.paper-filter{display:flex;align-items:center;gap:8px}
+.paper-filter .field{flex:1}
+.service-paper{border:1px solid var(--line);border-top:4px solid #245c51;border-radius:6px;padding:16px;color:#182d2b;font-size:12px;line-height:1.45;background:white;overflow-wrap:anywhere}
+.service-paper h2{margin:5px 0;font-size:19px}
+.service-paper section{border-top:1px solid var(--line);padding:9px 0;break-inside:avoid}
+.service-paper h3{font-size:14px;margin:3px 0}
+.service-paper section small{color:#386b60;font-weight:700}
+.service-paper footer{border-top:1px solid var(--line);padding-top:8px;color:#5e6967;font-size:10px}
+#historyPrint{display:none}
+@media print{
+body.print-history{margin:0!important;overflow:visible!important;background:white}
+body.print-history> :not(#historyPrint){display:none!important}
+body.print-history>#historyPrint{display:block!important}
+.print-history .service-paper{max-width:none;border:none;padding:5mm;font-size:10pt}
+.print-history .service-paper section{padding:3mm 0}
+}

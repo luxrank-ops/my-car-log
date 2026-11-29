@@ -94,10 +94,10 @@ def main():
         check('브리핑에 검사/보증 항목', ('정기검사' in brief) or ('무상보증' in brief), brief[:160].replace('\n', ' / '))
         stats_txt = page.inner_text('#homeStats')
         check('누적 주유비 471,192', '471,192' in stats_txt, stats_txt.replace('\n', ' ')[:160])
-        check('평균 실연비 표시', '12.39' in stats_txt or '12.4' in stats_txt, stats_txt.replace('\n', ' ')[:160])
+        check('미확인 실연비를 표시하지 않음', '가득→가득 자료 부족' in stats_txt, stats_txt.replace('\n', ' ')[:160])
         check('D-day 표시', 'D-' in stats_txt)
         eco = page.evaluate('() => AI.fuelStats("ray").avgEco')
-        check('연비 계산 12.39km/L', eco is not None and abs(eco - 12.39) < 0.02, round(eco, 3) if eco else eco)
+        check('이전 주유의 채움 상태 모름', eco is None, eco)
         daily = page.evaluate('() => AI.fuelStats("ray").dailyKm')
         check('일평균 31.9km', daily is not None and abs(daily - 31.9) < 0.2, daily)
         nextf = page.evaluate('() => AI.fuelStats("ray").nextFuel')
@@ -219,7 +219,7 @@ def main():
         check('빠른 입력으로 1건 추가', after == before + 1, f'{before}→{after}')
         newlog = page.evaluate('() => DB.getState().fuelLogs[DB.getState().fuelLogs.length-1]')
         check('저장된 단가/수량/금액', newlog['unitPrice'] == 1819 and abs(newlog['liters'] - 32.985) < 0.01 and newlog['amount'] == 60000, newlog)
-        # 방금 넣은 기록의 구간 연비 확인 (직전 11-19 기록 주유량 33.04L 기준)
+        # 채움 상태는 별도 확인 없이는 모름
         page.evaluate('() => { APP.S.tab="fuel"; APP.renderAll(); }')
         page.wait_for_timeout(300)
         fuel_txt = page.inner_text('#fuelList')
@@ -297,7 +297,7 @@ def main():
         a3 = answers['콜로라도 4H 언제 써?']['text']
         check('Q&A: 4H 사용법', '4H' in a3 and 'AUTO' in a3, a3[:120].replace('\n', ' '))
         a4 = answers['연비 왜 떨어졌지?']['text']
-        check('Q&A: 연비 답변에 실데이터', '12.39' in a4 or '12.4' in a4, a4[:160].replace('\n', ' '))
+        check('Q&A: 연비 자료 부족 안내', '가득→가득 확인 필요' in a4, a4[:160].replace('\n', ' '))
         a5 = answers['다음 정비 뭐 있어?']['text']
         check('Q&A: 정비 우선순위', ('레이' in a5) and ('시기' in a5 or '기록 없음' in a5), a5[:160].replace('\n', ' '))
         check('Q&A 참고 카드 링크', len(answers['레이 엔진오일 몇 리터야?']['refs']) > 0, answers['레이 엔진오일 몇 리터야?']['refs'])
@@ -381,14 +381,14 @@ def main():
         check('엑셀 다운로드 파일명', dl.suggested_filename.startswith('차계부_'), dl.suggested_filename)
         import openpyxl
         wb = openpyxl.load_workbook(out)
-        check('시트 4개', wb.sheetnames == ['전체요약', '주유기록', '정비기록', '차량정보'], wb.sheetnames)
+        check('시트 5개', wb.sheetnames == ['전체요약', '주유기록', '정비기록', '차량정보', '납부·기타지출'], wb.sheetnames)
         ws = wb['주유기록']
         hdr = [c.value for c in ws[1]]
         check('주유기록 헤더', '구간 연비(km/L)' in hdr and '단가(원/L)' in hdr, hdr)
         rows = ws.max_row - 1
         check('주유기록 행 수(9건)', rows == 9, rows)
         ecos = [c.value for c in ws['I'][1:] if isinstance(c.value, (int, float))]
-        check('엑셀에 구간연비 숫자', len(ecos) >= 6, ecos[:8])
+        check('엑셀: 채움 미확인 구간 제외', not ecos and all(r[11] == '모름' for r in ws.iter_rows(min_row=2, values_only=True)), ecos[:8])
         ws3 = wb['정비기록']
         check('정비기록 5건 이상', ws3.max_row - 1 >= 5, ws3.max_row - 1)
         ws4 = wb['차량정보']
@@ -402,7 +402,7 @@ def main():
         check('전체요약 레이 누적주유비=주유기록합', ray_row and int(ray_row[6]) == int(sum(
             r[6] for r in wb['주유기록'].iter_rows(min_row=2, values_only=True) if r[1] and r[1].startswith('26라2388'))),
             ray_row[6] if ray_row else None)
-        check('전체요약 평균연비 숫자', ray_row and isinstance(ray_row[8], (int, float)) and 10 < ray_row[8] < 14, ray_row[8] if ray_row else None)
+        check('전체요약 평균연비 공란', ray_row and ray_row[8] in (None, ''), ray_row[8] if ray_row else None)
 
         print('\n[10] JSON 백업 / 복원', flush=True)
         js = page.evaluate('() => JSON.stringify(DB.exportJSON())')
@@ -452,7 +452,7 @@ def main():
         page.wait_for_timeout(300)
         page.screenshot(path=os.path.join(SHOT_DIR, '06_offline_home.png'), full_page=True)
         xlsx_off = page.evaluate('() => { const r = window.EXPORT.buildWorkbook(); return r.SheetNames; }')
-        check('오프라인 엑셀 생성', xlsx_off == ['전체요약', '주유기록', '정비기록', '차량정보'], xlsx_off)
+        check('오프라인 엑셀 생성', xlsx_off == ['전체요약', '주유기록', '정비기록', '차량정보', '납부·기타지출'], xlsx_off)
         ctx.set_offline(False)
 
         print('\n[13] 콘솔 오류', flush=True)

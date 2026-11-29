@@ -159,7 +159,7 @@
       id: 'm_col_2511', vehicleId: 'colorado', date: '2025-11-13', item: '우측 판금·교체 수리(자차 사고)',
       itemKey: null, odometer: null, shop: '한국지엠 서비스센터',
       parts: 6190000, labor: 3470000, vat: null, total: 10630000,
-      note: '자기부담 50만원 · 증권 표기 합계 약 1,063만원'
+      outOfPocket: 500000, note: '자기부담 50만원 · 증권 표기 합계 약 1,063만원'
     },
     {
       id: 'm_col_2502', vehicleId: 'colorado', date: '2025-02-15', item: '전·후 펜더 정비',
@@ -217,10 +217,10 @@
 
   /* 대장의 '지금 할 일' — 앱이 스스로 챙기는 항목 */
   const REMINDERS = [
-    { id: 'r_col_tax', vehicleId: 'colorado', title: '환경개선부담금 12,520원 납부', due: '2026-11-30', kind: 'tax', note: '다른 차량분 · 미납 시 압류 유지' },
+    { id: 'r_col_tax', vehicleId: 'colorado', title: '환경개선부담금 12,520원 납부', due: '2026-11-30', kind: 'tax', otherVehicle: true, note: '다른 차량분 · 미납 시 압류 유지' },
     { id: 'r_col_seize', vehicleId: 'colorado', title: '압류 해제 확인', due: '2026-12-05', kind: 'admin', note: '강서구 환경위생과 강서구 환경위생과 · 2026-06-15 등록 건' },
     { id: 'r_col_ins', vehicleId: 'colorado', title: '보험 중복(메리츠·KB) 확인', due: '2026-12-20', kind: 'insurance', note: '메리츠 2025-07-26~2026-07-26 / KB 2025-07-28~2026-03-24 기간 겹침' },
-    { id: 'r_imp_recall', vehicleId: 'impala', title: '조수석 감지센서 무상수리 확인', due: '2026-12-20', kind: 'recall', note: '한국지엠 1600-3000 · 2020-06-05 통지 건 조치 여부 미확인' },
+    { id: 'r_imp_recall', vehicleId: 'impala', title: '조수석 감지센서 무상수리 확인', due: '2026-12-20', kind: 'service', note: '한국지엠 1600-3000 · 2020-06-05 통지 건 조치 여부 미확인' },
     { id: 'r_ray_mileage', vehicleId: 'ray', title: '마일리지 특약 주행거리 사진 등록', due: '2026-12-10', kind: 'insurance', note: '최초 131,848km 기준 특약' }
   ];
 
@@ -231,7 +231,7 @@
       maintLogs: MAINT_LOGS,
       schedules: SCHEDULES,
       reminders: REMINDERS,
-      documents: [],
+      documents: [], expenses: [],
       settings: { activeVehicle: 'ray', geminiKey: '', geminiModel: 'gemini-3.1-flash-lite' }
     }));
   }

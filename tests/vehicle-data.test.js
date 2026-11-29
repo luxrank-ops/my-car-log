@@ -4,7 +4,7 @@ const assert = require('node:assert/strict');
 const values = new Map();
 const storage = { getItem: k => values.get(k), setItem: (k, v) => values.set(k, v), removeItem: k => values.delete(k) };
 global.localStorage = storage;
-for (const f of ['core', 'seed', 'manuals', 'library', 'db', 'tasks', 'parser', 'ai', 'agent']) require('../js/' + f);
+for (const f of ['core', 'seed', 'manuals', 'library', 'book', 'notice', 'db', 'tasks', 'parser', 'ai', 'agent']) require('../js/' + f);
 const ctx = (vehicleId = 'colorado', focus) => ({ vehicles: DB.vehicles(), vehicleId, today: CORE.todayISO(), focus });
 const tax = () => DB.reminders('colorado').find(r => r.id === 'r_col_tax');
 const save = (vid, title, text) => DB.saveDocument(vid, { title, text });

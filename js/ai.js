@@ -622,6 +622,24 @@
     return { text: text.trim() || 'Gemini가 빈 답변을 보냈습니다.', refs: MAN().search(question, { vehicleId }).slice(0, 2).map(r => r.item.id) };
   }
 
+  function extractJson(txt) {
+    let t = String(txt || '').replace(/```json|```/g, '').trim();
+    const i = t.search(/[{[]/);
+    if (i > 0) t = t.slice(i);
+    try { return JSON.parse(t); } catch (e) {
+      // 응답이 중간에 잘린 경우: 마지막 완결 객체까지 자른 뒤 괄호를 닫아 복구 시도
+      const cut = t.lastIndexOf('}');
+      if (cut > 0) {
+        let s = t.slice(0, cut + 1);
+        const arr = (s.match(/\[/g) || []).length - (s.match(/\]/g) || []).length;
+        const obj = (s.match(/\{/g) || []).length - (s.match(/\}/g) || []).length;
+        s += ']'.repeat(Math.max(0, arr)) + '}'.repeat(Math.max(0, obj));
+        return JSON.parse(s);
+      }
+      throw e;
+    }
+  }
+
   async function geminiOCR(dataUrls) {
     const key = geminiKey();
     if (!key) throw new Error('no-key');
@@ -633,16 +651,16 @@
       return { inline_data: { mime_type: m[1], data: m[2] } };
     });
     const prompt = (urls.length > 1
-      ? '이 ' + urls.length + '장의 이미지는 한 건의 주유 영수증 또는 자동차 정비 영수증을 나눠 찍은 것일 수 있다. 모두 참고해 항목을 하나로 합쳐라. '
-      : '이 이미지는 주유 영수증 또는 자동차 정비 영수증이다. ') +
-      '아래 JSON만 출력해라. 값이 없으면 null.\n' +
-      '{"type":"fuel|maint","date":"YYYY-MM-DD","station":"주유소/정비소","amount":숫자,"unitPrice":숫자,"liters":숫자,"odometer":숫자,"item":"정비항목","parts":숫자,"labor":숫자}\n숫자는 콤마·원 없는 정수로. 날짜는 영수증에 적힌 그대로.';
+      ? '이미지 ' + urls.length + '장이다. 각 장은 서로 다른 주유/정비 영수증일 수도 있고, 한 영수증을 나눠 찍은 것일 수도 있다. 영수증마다 레코드 하나씩 출력하고, 몇 번째 사진에서 읽었는지 photo(1부터)를 적어라. '
+      : '이 이미지는 주유 영수증 또는 자동차 정비 영수증이다. 레코드 하나만 출력해라. photo는 1로. ') +
+      '아래 JSON만 출력해라. 값이 없으면 null. 숫자는 콤마·원 단위 기호 없는 정수로. 날짜는 영수증에 적힌 대로 YYYY-MM-DD.\n' +
+      '{"records":[{"type":"fuel|maint","date":"YYYY-MM-DD","station":"주유소/정비소","amount":숫자,"unitPrice":숫자,"liters":숫자,"odometer":숫자,"item":"정비항목","parts":숫자,"labor":숫자,"photo":1}]}';
     const res = await fetch('https://generativelanguage.googleapis.com/v1beta/models/' + encodeURIComponent(geminiModel()) + ':generateContent?key=' + encodeURIComponent(key), {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
         contents: [{ parts: [{ text: prompt }].concat(imgParts) }],
-        generationConfig: { temperature: 0, maxOutputTokens: 400, responseMimeType: 'application/json' }
+        generationConfig: { temperature: 0, maxOutputTokens: 2048, responseMimeType: 'application/json' }
       })
     });
     if (!res.ok) {
@@ -651,13 +669,14 @@
     }
     const j = await res.json();
     const txt = (j.candidates && j.candidates[0] && j.candidates[0].content.parts.map(p => p.text || '').join('')) || '';
-    const json = JSON.parse(txt.replace(/```json|```/g, '').trim());
-    return json;
+    const json = extractJson(txt);
+    const recs = Array.isArray(json) ? json : (Array.isArray(json.records) ? json.records : [json]);
+    return recs.filter(r => r && typeof r === 'object');
   }
 
   const AI = {
     fuelStats, dailyKm, consumables, dues, fuelAnomaly, ECO_CAUSES, briefing, answer,
-    detectIntent, vehContext, geminiChat, geminiOCR, geminiKey, geminiModel
+    detectIntent, vehContext, geminiChat, geminiOCR, geminiKey, geminiModel, extractJson
   };
   global.AI = AI;
   if (typeof module !== 'undefined' && module.exports) module.exports = AI;

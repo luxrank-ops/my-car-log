@@ -99,6 +99,13 @@
       if (!s.vehicles.some(v => v.id === r.vehicleId) || typeof r.id !== 'string' || !r.id || ruleIds.has(r.id) || !D.validRule(r) || userRules.has(id)) throw Error('차량별 사용자 정비 주기를 확인해 주세요.');
       userRules.add(id); ruleIds.add(r.id);
     }
+    const ownerKey = r => JSON.stringify([r.vehicleId, r.id]);
+    const otherIds = new Set(s.reminders.filter(r => !B.isAppointment(r)).map(ownerKey));
+    for (const r of s.reminders.filter(B.isAppointment)) {
+      if (!validAppointment(r) || typeof r.id !== 'string' || !r.id || r.id.startsWith('policy:') || !s.vehicles.some(v => v.id === r.vehicleId) ||
+          otherIds.has(ownerKey(r))) throw Error('캘린더 일정 형식을 확인해 주세요.');
+      otherIds.add(ownerKey(r));
+    }
     s.fuelLogs.forEach(f => { f.fillType = B.fillType(f.fillType); });
     s.maintLogs.forEach(m => {
       if (m.id === 'm_ray_2610_3' && m.nextMonthOnly == null && m.nextDate === '2028-10-01' && /2028-10/.test(m.note)) m.nextMonthOnly = true;
@@ -186,7 +193,7 @@
   function linkableReminders(vehicleId) {
     requireVehicle(vehicleId);
     const rows = reminders(vehicleId), policy = B.policyDeadline(vehicle(vehicleId));
-    return policy && !rows.some(r => r.id === policy.id || (r.title === policy.title && r.due === policy.due)) ? [...rows, { ...policy, virtual: true }] : rows;
+    return policy && !rows.some(r => B.matchesPolicy(r, policy)) ? [...rows, { ...policy, virtual: true }] : rows;
   }
   // 자료와 완료 처리는 반드시 (차량 ID, 항목 ID) 쌍으로 접근한다.
   function documents(vehicleId) { return state.documents.filter(d => d.vehicleId === vehicleId).reverse(); }
@@ -213,6 +220,32 @@
       undo.reverse().forEach(fn => fn());
       throw new Error('저장하지 못했습니다. 기기 저장 공간과 저장 권한을 확인해 주세요.');
     }
+  }
+  // 캘린더에 작성한 일정만 이 경로에서 편집한다. 보험·납부·정비 기준은 원본을 유지한다.
+  function validAppointment(r) {
+    return typeof r.title === 'string' && !!r.title.trim() && r.title.length <= 100 && B.validDate(r.due) &&
+      (r.time == null || r.time === '' || B.validTime(r.time)) && (r.note == null || typeof r.note === 'string' && r.note.length <= 1000) &&
+      (r.completedAt == null || typeof r.completedAt === 'string' && r.completedAt[10] === ' ' && B.validDate(r.completedAt.slice(0, 10)) && B.validTime(r.completedAt.slice(11)));
+  }
+  function appointment(vid, id) {
+    requireVehicle(vid);
+    const r = reminders(vid).find(r => r.id === id && B.isAppointment(r));
+    if (!r) throw Error('이 차량에서 직접 만든 일정을 찾지 못했습니다.');
+    return r;
+  }
+  async function saveAppointment(vid, input, id) {
+    requireVehicle(vid);
+    const prev = id ? appointment(vid, id) : null;
+    if (prev?.completedAt) throw Error('완료한 일정은 되돌린 뒤 수정하세요.');
+    const r = { ...prev, id: id || C.uid('cal'), kind: 'appointment', vehicleId: vid, title: String(input.title || '').trim(),
+      due: input.due, time: input.time ?? '', note: String(input.note || '').trim() };
+    if (!validAppointment(r)) throw Error('일정 이름(100자), 날짜, 시각과 메모(1,000자)를 확인하세요.');
+    await storeChanges([state.reminders, prev, r]); return r;
+  }
+  async function removeAppointment(vid, id) {
+    const prev = appointment(vid, id);
+    const links = documents(vid).filter(d => d.reminderId === id).map(d => [state.documents, d, { ...d, reminderId: null }]);
+    await storeChanges([state.reminders, prev, null], ...links);
   }
   async function saveDocument(vehicleId, input, id) {
     requireVehicle(vehicleId);
@@ -254,11 +287,11 @@
       if (!title || title.length > 100 || !B.validDate(due) || (amount != null && !B.validAmount(amount))) throw new Error('일정 이름·기한·금액을 확인해 주세요.');
       const fields = { title, due, amount, category: ['insurance', 'tax', 'other'].includes(draft.category) ? draft.category : (reminder && B.expenseCategory(reminder)) || (draft.kind === 'tax' ? 'tax' : 'other') };
       if (reminder) {
-        if (reminder.completedAt || B.isFollowUp(reminder) || reminder.source === 'policy') throw new Error('완료 기록이나 수리 후속 항목에는 자료만 연결할 수 있습니다.');
+        if (reminder.completedAt || B.isFollowUp(reminder) || B.isAppointment(reminder) || reminder.source === 'policy') throw new Error('이 일정은 원래 화면에서 수정하고 여기서는 자료만 연결할 수 있습니다.');
         const next = { ...reminder, ...fields };
         edits.push([state.reminders, reminder, next]); reminder = next;
       } else {
-        reminder = rows.find(r => r.title === title && r.due === due);
+        reminder = rows.find(r => !B.isAppointment(r) && r.title === title && r.due === due);
         if (!reminder) {
           reminder = { id: C.uid('r'), vehicleId, ...fields, kind: draft.kind === 'tax' ? 'tax' : 'task' };
           edits.push([state.reminders, null, reminder]);
@@ -530,6 +563,7 @@
     vehicles, vehicle, fuelLogs, maintLogs, schedules, reminders, linkableReminders, settings, setSetting,
     addFuel, updateFuel, removeFuel, addMaint, updateMaint, removeMaint,
     addVehicle, updateVehicle, removeVehicle, removeReminder, setReminderDone: inOrder(setReminderDone),
+    saveAppointment: inOrder(saveAppointment), removeAppointment: inOrder(removeAppointment),
     saveServiceRule: inOrder(saveServiceRule), saveServiceBase: inOrder(saveServiceBase), setOilWarning: inOrder(setOilWarning),
     documents, saveDocument: inOrder(saveDocument), removeDocument: inOrder(removeDocument), linkDocument: inOrder(linkDocument),
     expenses, paymentFor, evidenceOwner, assignPayment: inOrder(assignPayment), saveExpense: inOrder(saveExpense), removeExpense: inOrder(removeExpense), saveFollowUp: inOrder(saveFollowUp),

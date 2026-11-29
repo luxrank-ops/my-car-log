@@ -37,7 +37,7 @@
     const norm = s => String(s || '').replace(/[\d,]+\s*원|\s|납부|고지서/g, '').toLowerCase();
     const term = norm(d.title);
     if (!term) return null;
-    const scored = rows.filter(r => !r.completedAt).map(r => {
+    const scored = rows.filter(r => !r.completedAt && !(d.isNotice && B.isAppointment(r))).map(r => {
       const name = norm(r.title), related = name && (name.includes(term) || term.includes(name));
       return { r, score: related ? 1 + Number(d.due === r.due) + Number(!!d.amount && d.amount === B.amountOf(r)) : 0 };
     }).filter(x => x.score).sort((a, b) => b.score - a.score);
@@ -57,8 +57,12 @@
     const events = entries.flatMap(({ v, r }) => {
       const due = r && B.nextDue(r);
       if (!r || v.id !== r.vehicleId || !B.validDate(due)) throw new Error('확인한 일정과 기한이 필요합니다.');
+      // 직접 입력한 시각은 기기 현지 시각(floating time). 날짜만 있는 기존 기한은 계속 종일 일정이다.
+      if (B.isAppointment(r) && r.time && !B.validTime(r.time)) throw Error('일정 시각을 확인해 주세요.');
+      const start = B.isAppointment(r) && r.time ? ['DTSTART:' + day(due) + 'T' + r.time.replace(':', '') + '00'] :
+        ['DTSTART;VALUE=DATE:' + day(due), 'DTEND;VALUE=DATE:' + day(C.addDays(due, 1))];
       return ['BEGIN:VEVENT', 'UID:' + encodeURIComponent(v.id) + '.' + encodeURIComponent(r.id) + '@my-car-log', 'DTSTAMP:' + stamp,
-        'DTSTART;VALUE=DATE:' + day(due), 'DTEND;VALUE=DATE:' + day(C.addDays(due, 1)), 'SUMMARY:' + escape(v.name + ' · ' + r.title),
+        ...start, 'SUMMARY:' + escape(v.name + ' · ' + r.title),
         ...alarms.flatMap(n => ['BEGIN:VALARM', 'ACTION:DISPLAY', n ? 'TRIGGER:-P' + n + 'D' : 'TRIGGER:PT0M', 'DESCRIPTION:' + escape('차량 일정 ' + (n ? 'D-' + n : '당일') + ': ' + r.title), 'END:VALARM']), 'END:VEVENT'];
     });
     return ['BEGIN:VCALENDAR', 'VERSION:2.0', 'PRODID:-//My Car Log//Deadlines KO//EN', 'CALSCALE:GREGORIAN', ...events, 'END:VCALENDAR', ''].map(fold).join('\r\n');

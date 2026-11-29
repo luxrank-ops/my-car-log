@@ -1,5 +1,5 @@
 /* sw.js — 오프라인 100% 동작 (앱 셸 캐시 우선) */
-const VERSION = 'car-log-v1.6.0';
+const VERSION = 'car-log-v1.7.0';
 const CORE_ASSETS = [
   './',
   './index.html',
@@ -13,6 +13,7 @@ const CORE_ASSETS = [
   './js/service-rules.js',
   './js/service.js',
   './js/db.js',
+  './js/calendar.js',
   './js/tasks.js',
   './js/parser.js',
   './js/ai.js',
@@ -21,6 +22,7 @@ const CORE_ASSETS = [
   './js/library-ui.js',
   './js/book-ui.js',
   './js/service-ui.js',
+  './js/calendar-ui.js',
   './js/app.js',
   './vendor/xlsx.full.min.js',
   './manifest.json',
@@ -31,9 +33,13 @@ const CORE_ASSETS = [
   './icons/apple-touch-icon.png'
 ];
 
+const cached = key => caches.match(key, { cacheName: VERSION });
+
 self.addEventListener('install', event => {
+  // 같은 URL의 이전 HTML/JS가 HTTP 캐시에 남아 있어도 새 셸은 한 세트로 받는다.
+  const fresh = CORE_ASSETS.map(url => new Request(url, { cache: 'reload' }));
   event.waitUntil(
-    caches.open(VERSION).then(cache => cache.addAll(CORE_ASSETS)).then(() => self.skipWaiting())
+    caches.open(VERSION).then(cache => cache.addAll(fresh)).then(() => self.skipWaiting())
   );
 });
 
@@ -52,13 +58,13 @@ self.addEventListener('fetch', event => {
 
   if (req.mode === 'navigate') {
     event.respondWith(
-      caches.match('./index.html').then(hit => hit || fetch(req).catch(() => caches.match('./index.html')))
+      cached('./index.html').then(hit => hit || fetch(req).catch(() => cached('./index.html')))
     );
     return;
   }
 
   event.respondWith(
-    caches.match(req).then(hit => {
+    cached(req).then(hit => {
       if (hit) return hit;
       return fetch(req).then(res => {
         if (res && res.status === 200 && res.type === 'basic') {
@@ -66,7 +72,7 @@ self.addEventListener('fetch', event => {
           caches.open(VERSION).then(c => c.put(req, copy));
         }
         return res;
-      }).catch(() => caches.match('./index.html'));
+      }).catch(() => cached('./index.html'));
     })
   );
 });

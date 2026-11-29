@@ -331,3 +331,31 @@ body.print-history>#historyPrint{display:block!important}
 .svc-body{background:#f6f8fb;border-radius:10px;padding:5px 9px 9px;margin-top:8px}.svc-body a{color:var(--primary-d)}.svc-body .bar{margin:7px 0}
 .svc-help,.svc-legacy{color:var(--ink2);font-size:12px}.svc-legacy summary{cursor:pointer}
 #serviceBell{margin-left:auto;position:relative}#serviceBell b{position:absolute;right:-4px;top:-4px;border-radius:10px;padding:0 5px;font-size:10px;line-height:16px;background:#ffce9b;color:#572b09}
+
+/* 차량 캘린더 — 범례의 색은 날짜 점·필터·내역에서 같은 뜻으로 쓴다. */
+.cal-home-link,.cal-head,.cal-toolbar,.cal-meta,.cal-filters,.cal-actions{display:flex;align-items:center;gap:8px}
+.cal-home-link{justify-content:space-between;margin:5px 0 8px}.cal-home-link h2{margin:0}
+.cal-head{justify-content:space-between;padding:7px 3px 14px}.cal-head h1{font-size:24px;letter-spacing:-1px;line-height:1.25}
+.cal-head .btn{flex:none;font-size:12.5px;padding:9px 12px;border-radius:11px}
+.cal-kicker{font-size:11px;font-weight:750;color:#526383;letter-spacing:.02em}.cal-head .cal-kicker{margin-bottom:4px}.cal-kicker span{color:#9eabc3}
+.cal-paper,.cal-entry,.cal-overview{border:1px solid var(--line);background:#fff;border-radius:var(--radius)}
+.cal-paper{box-shadow:var(--shadow);overflow:hidden}.cal-toolbar{justify-content:space-between;padding:14px 12px 12px 16px;border-bottom:1px solid #edf0f6}
+.cal-toolbar button,.cal-grid button,.cal-choice,.cal-overview button{border:0;font-family:inherit;cursor:pointer;color:var(--ink);background:transparent}
+.cal-toolbar h2 button{font-size:clamp(18px,5vw,23px);font-weight:800;letter-spacing:-.8px;padding:3px 0}.cal-toolbar h2 span{color:#71809b;font-size:14px}
+.cal-nav{display:flex;align-items:center;background:#f2f5fa;border-radius:10px;padding:2px}.cal-nav button{width:36px;height:36px;border-radius:8px;font-size:22px;line-height:1}.cal-nav [data-act="cal-today"]{width:auto;font-size:12px;font-weight:750;padding:0 9px}
+.cal-week,.cal-grid{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));margin:0 8px;text-align:center}
+.cal-week{font-weight:700;font-size:11.5px;color:#63718d;padding:11px 0 3px}.cal-week span:first-child,.cal-grid button:nth-child(7n + 1){color:#ad424a}.cal-week span:last-child,.cal-grid button:nth-child(7n){color:#365fb1}
+.cal-grid{padding:0 0 9px}.cal-grid button,.cal-pad{min-width:0;min-height:44px}.cal-grid button{display:flex;align-items:center;flex-direction:column;justify-content:center;padding:1px;border-radius:11px;font-size:14px;font-weight:650;font-variant-numeric:tabular-nums}
+.cal-num{display:grid;place-items:center;min-width:29px;height:29px;border-radius:10px;border:1px solid transparent}
+.cal-grid [aria-current="date"] .cal-num{border-color:#7899f5;color:var(--primary-d)}.cal-grid [aria-pressed="true"] .cal-num{color:#fff;background:var(--primary);border-color:var(--primary);box-shadow:0 2px 5px #2b57e633}
+.cal-plan{--event:#355dcb;--wash:#edf2ff}.cal-fuel{--event:#a66000;--wash:#fff3dc}.cal-maint{--event:#8152b6;--wash:#f5edff}.cal-expense{--event:#10775f;--wash:#e4f6ef}
+.cal-dots{height:6px;display:flex;align-items:flex-end;gap:2px}.cal-dots i,.cal-choice i,.cal-tag i{width:5px;height:5px;border-radius:50%;background:var(--event)}
+.cal-filters{padding:8px;gap:3px;background:#f8faff;border-top:1px solid var(--line)}.cal-choice{flex:1;display:inline-flex;gap:5px;align-items:center;justify-content:center;min-height:32px;border-radius:8px;font-size:12px;font-weight:700;color:#586882}.cal-choice[aria-pressed="true"]{background:white;color:var(--ink);box-shadow:0 1px 4px #18294c25}
+.cal-day-list{margin:18px 0 11px;scroll-margin-top:118px}.cal-day-list>header{display:grid;grid-template-columns:1fr auto;align-items:center;margin:0 3px 8px}.cal-day-list .cal-kicker{grid-column:1/-1}.cal-day-list h2,.cal-unscheduled h2{font-size:19px;letter-spacing:-.5px}.cal-day-list h2 small,.cal-unscheduled h2 small{font-size:13px;color:#56647c}.cal-total,.cal-overview summary b{font-size:11px;background:#e3e9f6;color:#465675;border-radius:99px;padding:2px 8px}
+.cal-entry{padding:12px 14px;margin:7px 0;overflow-wrap:anywhere}.cal-meta{flex-wrap:wrap;gap:6px;color:#5a6881;font-size:11.5px}.cal-meta time{margin-left:auto;font-weight:750}.cal-tag,.cal-done{display:inline-flex;align-items:center;gap:4px;padding:2px 6px;border-radius:5px;color:var(--event);background:var(--wash);font-size:10.5px;font-weight:750}.cal-entry h3{margin:6px 0 2px;font-size:15px}.cal-done{margin-left:6px;background:#edf6f0;color:#337258;vertical-align:middle}.cal-entry p{font-size:12px;color:var(--ink2);margin:4px 0;white-space:pre-line}.cal-actions{flex-wrap:wrap;gap:5px;margin-top:7px}.cal-actions .mini{min-height:28px}
+.cal-empty{display:grid;gap:5px;text-align:center;padding:19px 10px;border-radius:14px;background:#f8faff;border:1px dashed #cbd5ea;font-size:12px;color:#66758e}.cal-empty strong{font-weight:650;font-size:13px;color:#475773}.cal-unscheduled{margin:15px 0}.cal-unscheduled h2{font-size:15px}
+.cal-overview{padding:0 13px}.cal-overview summary{cursor:pointer;font-weight:750;font-size:13px;padding:12px 0}.cal-overview summary b{margin-left:3px}.cal-overview button{width:100%;display:flex;gap:9px;align-items:baseline;text-align:left;padding:10px 0;border-top:1px solid var(--line);font-size:12px}.cal-overview time,.cal-overview button b{white-space:nowrap;font-weight:700}.cal-overview button b{color:#586988}.cal-overview button span{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.cal-footnote{color:#586882;font-size:11.5px;padding:0 3px 30px}.cal-head>div{min-width:0;overflow-wrap:anywhere}#calForm .field{min-width:0}#calError{color:#b22f35;font-size:12px}
+#view-calendar button:focus-visible,#view-calendar summary:focus-visible{outline:2px solid var(--primary);outline-offset:-2px}
+.cal-tally{font-size:11.5px;color:#586882}.cal-near{cursor:pointer;background:transparent;color:var(--primary-d);border:0;font-size:12px;font-weight:650;padding:5px;overflow-wrap:anywhere}.cal-dday{cursor:pointer;border:0;background:none;font:inherit;font-weight:750;text-decoration:underline;text-decoration-style:dotted;text-underline-offset:3px}
+.tab .ti svg{display:block}

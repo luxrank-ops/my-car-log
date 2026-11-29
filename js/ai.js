@@ -93,38 +93,8 @@
 
   /* ---------- D-day · 보증 ---------- */
   function dues(vehicleId) {
-    const db = N();
-    const v = db.vehicle(vehicleId);
-    const today = C.todayISO();
-    const list = [];
-    if (v.inspectionEnd) {
-      list.push({ kind: 'inspection', icon: '🅿️', title: '정기검사', date: v.inspectionEnd, days: C.dday(v.inspectionEnd), note: '검사기간 ' + (v.inspectionWindow || '-') });
-    }
-    const policy = global.BOOK.policyDeadline(v);
-    const policyRow = policy && db.reminders(v.id).find(r => r.id === policy.id || (r.title === policy.title && r.due === policy.due));
-    if (policy && !policyRow) list.push({ ...policy, virtual: true, icon: '🛡️', date: policy.due, days: C.dday(policy.due) });
-    const wGroups = {};
-    db.maintLogs(vehicleId).forEach(m => {
-      if (!m.warrantyUntil) return;
-      (wGroups[m.warrantyUntil] = wGroups[m.warrantyUntil] || []).push(m);
-    });
-    Object.keys(wGroups).forEach(date => {
-      const d = C.dday(date);
-      if (d == null || d < -3 || d > 45) return;
-      const ms = wGroups[date];
-      const names = ms.map(m => m.item);
-      list.push({
-        kind: 'warranty', icon: '🧾',
-        title: names.length > 1 ? '정비 무상보증 만료 (' + names.length + '건)' : '무상보증 만료',
-        date, days: d,
-        note: (ms[0].shop || '') + ' · ' + names[0] + (names.length > 1 ? ' 외 ' + (names.length - 1) + '건' : '')
-      });
-    });
-    db.reminders(vehicleId).filter(r => !r.completedAt).forEach(r => {
-      const date = global.BOOK.nextDue(r), d = C.dday(date);
-      if (d != null && (d <= 60 || r === policyRow)) list.push({ kind: r.kind || 'task', icon: '📌', title: r.title, date, days: d, note: global.BOOK.isFollowUp(r) ? global.BOOK.stages[r.followUp.stage] + ' · ' + (r.note || '') : r.note, id: r.id });
-    });
-    return list.sort((a, b) => a.days - b.days);
+    return global.BOOK.deadlines(vehicleId).filter(d => !d.completedAt &&
+      (d.origin === 'warranty' ? d.days >= -3 && d.days <= 45 : d.origin !== 'reminder' || d.policyMatch || d.days <= 60));
   }
 
   /* ---------- 연비 이상 진단 ---------- */

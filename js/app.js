@@ -5,7 +5,7 @@
   const $ = C.$, $$ = C.$$;
   const esc = C.esc, num = C.num, won = C.won, r1 = C.round1, fmtDate = C.fmtDate, fmtShort = C.fmtDateShort;
 
-  const S = { tab: 'home', vid: null, catVeh: 'all', cat: '전체', query: '', chat: [], sw: 'none', installPrompt: null, editing: null, quickPhotos: [], editPhotos: [], zoomPhotos: [], ocrQueue: null, ocrTotal: 0, ocrSeq: 0, ocrPhotoIdx: null, agentChat: [], agentPending: {} };
+  const S = { tab: 'home', vid: null, calendarFleet: false, catVeh: 'all', cat: '전체', query: '', chat: [], sw: 'none', installPrompt: null, editing: null, quickPhotos: [], editPhotos: [], zoomPhotos: [], ocrQueue: null, ocrTotal: 0, ocrSeq: 0, ocrPhotoIdx: null, agentChat: [], agentPending: {} };
   const B = window.BOOK;
   const MAX_PHOTOS = 4;
   let deferredPrompt = null, chatVehicle = null;
@@ -15,6 +15,15 @@
 
   const serviceUI = window.createServiceUI({ openSheet, closeSheet, openMaintForm, openVehicleForm, renderAll, confirmDelete, showToast,
     selectMaint: vid => { S.tab = 'maint'; selectVehicle(vid); } });
+
+  const calendarUI = window.createCalendarUI({ scope: () => S.calendarFleet ? null : S.vid, openSheet, closeSheet, renderAll, confirmDelete, showToast, taskActions,
+    openRecord(vid, kind, id) {
+      if (kind !== 'fuel' && kind !== 'maint') return;
+      const rec = (kind === 'fuel' ? DB.fuelLogs(vid) : DB.maintLogs(vid)).find(r => r.id === id);
+      if (!rec) return;
+      S.tab = kind; selectVehicle(vid);
+      if (kind === 'fuel') openFuelForm(rec); else openMaintForm(rec);
+    } });
 
   function resetChats() {
     chatVehicle = S.vid;
@@ -37,6 +46,7 @@
     }
     const vs = DB.vehicles();
     S.vid = DB.settings().activeVehicle && DB.vehicle(DB.settings().activeVehicle) ? DB.settings().activeVehicle : (vs[0] && vs[0].id);
+    if (location.hash === '#calendar') S.tab = 'calendar';
     bindEvents();
     renderAll();
     $('#boot').hidden = true;
@@ -111,6 +121,9 @@
     if (e.target.closest('[data-close]')) { closeSheet(); return; }
     if (!t) return;
     const act = t.dataset.act, id = t.dataset.id;
+    if (act === 'cal-fleet') { S.calendarFleet = true; renderAll(); return; }
+    if (act === 'cal-open') { S.tab = 'calendar'; S.calendarFleet = false; calendarUI.reset(t.dataset.date); renderAll(); window.scrollTo({ top: 0 }); return; }
+    if (act.startsWith('cal-')) { calendarUI.handle(t); return; }
     if (act.startsWith('book-')) { bookUI.handle(t); return; }
     if (act.startsWith('svc-')) { serviceUI.handle(t); return; }
     if (act.startsWith('lib-')) { libraryUI.handle(t); return; }
@@ -184,6 +197,7 @@
   }
 
   function selectVehicle(id) {
+    S.calendarFleet = false;
     S.vid = id;
     DB.setSetting('activeVehicle', id);
     renderAll();
@@ -197,14 +211,15 @@
     if (S.vid !== chatVehicle) resetChats();
     renderVehTabs();
     serviceUI.refresh();
-    $$('.tab').forEach(b => b.classList.toggle('active', b.dataset.tab === S.tab));
-    ['home', 'fuel', 'maint', 'manual', 'settings'].forEach(k => {
-      const el = document.getElementById('view-' + k);
-      if (el) el.hidden = (k !== S.tab);
+    $$('#tabbar [data-tab]').forEach(b => {
+      const current = b.dataset.tab === S.tab;
+      b.classList.toggle('active', current); b.setAttribute('aria-current', current ? 'page' : 'false');
+      document.getElementById('view-' + b.dataset.tab).hidden = !current;
     });
     if (S.tab === 'home') renderHome();
     if (S.tab === 'fuel') renderFuel();
     if (S.tab === 'maint') renderMaint();
+    if (S.tab === 'calendar') calendarUI.render();
     if (S.tab === 'manual') renderManual();
     if (S.tab === 'settings') renderSettings();
   }
@@ -213,13 +228,21 @@
     const vs = DB.vehicles();
     const d = new Date();
     $('#todayLabel').textContent = d.getFullYear() + '년 ' + (d.getMonth() + 1) + '월 ' + d.getDate() + '일 ' + C.weekdayKo(C.todayISO()) + '요일 · ' + (vs.length) + '대 관리 중';
-    $('#vehTabs').innerHTML = vs.map(v => `
-      <button class="veh-chip ${v.id === S.vid ? 'on' : ''}" data-act="vehicle" data-id="${esc(v.id)}" style="--c:${esc(v.color || '#7aa2ff')}">
+    const fleet = S.tab === 'calendar' && S.calendarFleet;
+    $('#vehTabs').innerHTML = (S.tab === 'calendar' ? `<button class="veh-chip ${fleet ? 'on' : ''}" data-act="cal-fleet" aria-pressed="${fleet}">전체 차량</button>` : '') + vs.map(v => `
+      <button class="veh-chip ${!fleet && v.id === S.vid ? 'on' : ''}" aria-pressed="${!fleet && v.id === S.vid}" data-act="vehicle" data-id="${esc(v.id)}" style="--c:${esc(v.color || '#7aa2ff')}">
         <span class="dot"></span>${esc(v.name)} ${esc(v.plate)}
       </button>`).join('');
   }
 
   function vehEmoji(v) { return (v && v.emoji) || '🚗'; }
+
+  function taskActions(v, r) {
+    const key = `data-vid="${esc(v.id)}" data-id="${esc(r.id)}"`;
+    if (B.isFollowUp(r)) return `<button class="mini" data-act="book-follow-edit" ${key}>후속 기록</button>`;
+    const e = DB.paymentFor(v.id, r.id);
+    return (e ? bookUI.linkHTML({ type: 'expense', vid: v.id, id: e.id }) : '') + `<button class="mini" data-act="task-toggle" ${key} data-done="${r.completedAt ? 0 : 1}">${r.completedAt ? '되돌리기' : B.payable(r) ? '납부 완료' : '완료'}</button>`;
+  }
 
   /* ---------- 홈 ---------- */
   function renderHome() {
@@ -289,13 +312,7 @@
     const dues = AI.dues(v.id).slice(0, 6);
     const docs = DB.documents(v.id);
     const taskRefs = id => id ? docs.filter(d => d.reminderId === id).map(d => `<button class="mini" data-act="lib-view" data-vid="${esc(v.id)}" data-id="${esc(d.id)}">📁 ${esc(d.title)}</button>`).join(' ') : '';
-    const taskActions = r => {
-      const key = `data-vid="${esc(v.id)}" data-id="${esc(r.id)}"`;
-      if (B.isFollowUp(r)) return `<button class="mini" data-act="book-follow-edit" ${key}>후속 기록</button>`;
-      const e = DB.paymentFor(v.id, r.id);
-      return (e ? bookUI.linkHTML({ type: 'expense', vid: v.id, id: e.id }) : '') + `<button class="mini" data-act="task-toggle" ${key} data-done="${r.completedAt ? 0 : 1}">${r.completedAt ? '되돌리기' : B.payable(r) ? '납부 완료' : '완료'}</button>`;
-    };
-    const calendarBtn = r => r.id && r.date ? `<button class="mini" data-act="book-calendar" data-vid="${esc(v.id)}" data-id="${esc(r.id)}">캘린더 (.ics)</button>` : '';
+    const calendarBtn = r => r.id && r.date ? `<button class="mini" data-act="book-calendar" data-vid="${esc(v.id)}" data-id="${esc(r.id)}">폰 캘린더 (.ics)</button>` : '';
     const done = DB.reminders(v.id).filter(r => r.completedAt).sort((a, b) => b.completedAt.localeCompare(a.completedAt));
     $('#dueCard').innerHTML = `
       <div class="vhead">
@@ -305,13 +322,13 @@
           <div class="sub">${esc(v.yearLabel || '')} · ${esc(v.engine || '')} · ${esc(v.transmission || '')}</div>
         </div>
       </div>
-      <h2 style="font-size:13px;margin:4px 0 8px">챙길 일정</h2>
+      <div class="cal-home-link"><h2>챙길 일정</h2><button class="mini" data-act="cal-open">캘린더 보기 ›</button></div>
       ${dues.length ? dues.map(d => `
         <div class="kv-row" style="padding:7px 0;border-top:1px solid var(--line)">
-          <span>${esc(d.icon)} ${esc(d.title)}<div class="tiny" style="color:var(--ink3)">${esc(d.note || '')}</div>${taskRefs(d.id)}${calendarBtn(d)}</span>
-          <span class="task-end"><b style="color:${d.days < 0 ? '#dd3b3b' : d.days <= 30 ? '#d98300' : 'var(--ink)'}">${C.ddayLabel(d.date)}</b>${d.id && !d.virtual ? taskActions(DB.reminders(v.id).find(r => r.id === d.id)) : ''}</span>
+          <span>${esc(d.icon)} ${esc(d.title)}<div class="tiny" style="color:var(--ink3)">${esc([d.time, d.note].filter(Boolean).join(' · '))}</div>${taskRefs(d.id)}${calendarBtn(d)}</span>
+          <span class="task-end"><button class="cal-dday" data-act="cal-open" data-date="${esc(d.date)}" aria-label="${esc(d.date)} 캘린더 보기" style="color:${d.days < 0 ? '#dd3b3b' : d.days <= 30 ? '#d98300' : 'var(--ink)'}">${C.ddayLabel(d.date)}</button>${d.id && !d.virtual ? taskActions(v, DB.reminders(v.id).find(r => r.id === d.id)) : ''}</span>
         </div>`).join('') : '<div class="muted">등록된 일정이 없습니다.</div>'}
-      ${done.length ? `<details class="task-history"><summary>완료한 일정 ${done.length}건</summary>${done.map(r => `<div class="kv-row"><span>${esc(r.title)}<small>${esc(window.TASKS.status(r))}</small>${taskRefs(r.id)}</span><span class="task-end">${taskActions(r)}</span></div>`).join('')}</details>` : ''}
+      ${done.length ? `<details class="task-history"><summary>완료한 일정 ${done.length}건</summary>${done.map(r => `<div class="kv-row"><span>${esc(r.title)}<small>${esc(window.TASKS.status(r))}</small>${taskRefs(r.id)}</span><span class="task-end">${taskActions(v, r)}</span></div>`).join('')}</details>` : ''}
     `;
 
     const recent = recentRecords(v.id, 4);

@@ -8,6 +8,8 @@
   const types = { unknown: '구분 미확인', service: '무상수리', recall: '리콜' };
   const officialURL = 'https://www.car.go.kr/ri/recall/list.do';
   const validDate = s => typeof s === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(s) && C.addDays(s, 0) === s;
+  const validTime = t => typeof t === 'string' && /^(?:[01]\d|2[0-3]):[0-5]\d$/.test(t);
+  const isAppointment = r => r?.kind === 'appointment';
   const validAmount = n => Number.isSafeInteger(n) && n > 0;
   const fillType = s => s === 'full' || s === 'partial' ? s : 'unknown';
   function parseFill(text) {
@@ -43,7 +45,33 @@
     const due = v.insurance && v.insurance.end;
     return validDate(due) ? { id: 'policy:' + v.id + ':' + due, vehicleId: v.id, title: '보험 만기', due, kind: 'insurance', source: 'policy', note: v.insurance.company || '' } : null;
   }
-  const payable = r => !isFollowUp(r) && (r.kind === 'tax' || /납부|납입|요금 결제/.test(r.title));
+  const matchesPolicy = (r, policy) => !!policy && !isAppointment(r) && (r.id === policy.id || (r.title === policy.title && r.due === policy.due));
+  // 홈의 임박 목록과 달력은 같은 원본을 읽는다. 날짜 범위와 완료 필터는 화면에서 적용한다.
+  function deadlines(vid, today = C.todayISO()) {
+    const d = db(), v = d.vehicles().find(v => v.id === vid);
+    if (!v) return [];
+    const list = [], add = row => { if (validDate(row.date)) list.push({ ...row, days: C.dday(row.date, today) }); };
+    add({ origin: 'inspection', kind: 'inspection', icon: '🅿️', title: '정기검사', date: v.inspectionEnd, note: '검사기간 ' + (v.inspectionWindow || '-') });
+    const warranty = new Map();
+    for (const m of d.maintLogs(vid)) {
+      if (!validDate(m.warrantyUntil)) continue;
+      if (!warranty.has(m.warrantyUntil)) warranty.set(m.warrantyUntil, []);
+      warranty.get(m.warrantyUntil).push(m);
+    }
+    for (const [date, ms] of warranty) add({ origin: 'warranty', kind: 'warranty', icon: '🧾', date,
+      title: ms.length > 1 ? `정비 무상보증 만료 (${ms.length}건)` : '무상보증 만료',
+      note: [ms[0].shop, ms[0].item + (ms.length > 1 ? ` 외 ${ms.length - 1}건` : '')].filter(Boolean).join(' · ') });
+    const policy = policyDeadline(v);
+    // 이미 자료와 연결한 보험 만기는 다시 가상 일정으로 만들지 않는다.
+    for (const r of d.linkableReminders(vid)) {
+      const policyMatch = matchesPolicy(r, policy);
+      add({ origin: 'reminder', kind: r.kind || 'task', id: r.id, virtual: !!r.virtual, policyMatch,
+        title: r.title, date: nextDue(r), time: isAppointment(r) && validTime(r.time) ? r.time : '', completedAt: r.completedAt || null,
+        icon: r.virtual ? '🛡️' : '📌', note: isFollowUp(r) ? [stages[r.followUp.stage], r.note].filter(Boolean).join(' · ') : r.note });
+    }
+    return list.sort((a, b) => a.days - b.days || (a.time || '').localeCompare(b.time || ''));
+  }
+  const payable = r => !isAppointment(r) && !isFollowUp(r) && (r.kind === 'tax' || /납부|납입|요금 결제/.test(r.title));
   const otherOwner = r => r.otherVehicle === true || /다른\s*차량분/.test(r.note || '');
   function amountOf(r) {
     const m = String(r.title).match(/[\d,]+\s*원/g) || [];
@@ -153,6 +181,6 @@
     }
     return null;
   }
-  global.BOOK = { categories, fills, stages, types, officialURL, validDate, validAmount, fillType, parseFill, actualOdo, fuelRows, payable, otherOwner, amountOf, expenseCategory,
-    nonFuel, isFollowUp, nextDue, policyDeadline, completeExpense, maintCost, spending, monthDistance, monthly, diff, rate, breakdown, monthText, serviceHistory, historyText, answer };
+  global.BOOK = { categories, fills, stages, types, officialURL, validDate, validAmount, fillType, parseFill, actualOdo, fuelRows, payable, otherOwner, amountOf, expenseCategory, deadlines, isAppointment, validTime,
+    nonFuel, isFollowUp, nextDue, policyDeadline, matchesPolicy, completeExpense, maintCost, spending, monthDistance, monthly, diff, rate, breakdown, monthText, serviceHistory, historyText, answer };
 })(typeof window !== 'undefined' ? window : globalThis);

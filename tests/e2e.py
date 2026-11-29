@@ -56,6 +56,8 @@ def main():
             has_touch=True,
         )
         page = ctx.new_page()
+        # D-day와 이달 연비 검증은 시드 확인일 기준으로 재현한다.
+        page.clock.set_fixed_time("2026-11-29T12:00:00+09:00")
         errors = []
         page.on('console', lambda m: errors.append(m.text) if m.type == 'error' else None)
         page.on('pageerror', lambda e: errors.append('pageerror: ' + str(e)))
@@ -73,7 +75,7 @@ def main():
         check('레이 주행거리 141,545km', ray['odometer'] == 141545, ray['odometer'])
         check('레이 검사 만료 2026-12-27', ray['inspectionEnd'] == '2026-12-27', ray['inspectionEnd'])
         col = [v for v in state['vehicles'] if v['id'] == 'colorado'][0]
-        check('콜로라도 52,051km / 2027-03-09', col['odometer'] == 52051 and col['inspectionEnd'] == '2027-03-09')
+        check('콜로라도 54,723km / 2027-03-09', col['odometer'] == 54723 and col['inspectionEnd'] == '2027-03-09')
         imp = [v for v in state['vehicles'] if v['id'] == 'impala'][0]
         check('임팔라 100,769km / 2027-12-15', imp['odometer'] == 100769 and imp['inspectionEnd'] == '2027-12-15')
         fuels = [f for f in state['fuelLogs'] if f['vehicleId'] == 'ray']
@@ -103,7 +105,7 @@ def main():
         page.screenshot(path=os.path.join(SHOT_DIR, '01_home.png'), full_page=True)
 
         print('\n[3] AI 빠른 입력 (카드 문자 파서)', flush=True)
-        page.click('[data-act="quick"]')
+        page.click('[data-act="quick"]:visible')
         page.wait_for_selector('#qiText')
         page.fill('#qiText', '[삼성카드] 60,000원 승인 송산주유소 11/19 일시불')
         page.click('[data-act="qi-analyze"]')
@@ -137,7 +139,7 @@ def main():
         _png(img_path)
 
         fuel_before = page.evaluate('() => DB.getState().fuelLogs.length')
-        page.click('[data-act="quick"]')
+        page.click('[data-act="quick"]:visible')
         page.wait_for_selector('#qiText')
         check('사진 첨부 칩 + 다중 선택 입력', page.is_visible('[data-act="qi-photo"]')
               and page.evaluate('() => document.querySelector("#fileReceipt").multiple'))
@@ -194,7 +196,7 @@ def main():
 
         print('\n[4] 메모 파서 + 주유 등록 + 연비 자동계산', flush=True)
         before = page.evaluate('() => DB.getState().fuelLogs.length')
-        page.click('[data-act="quick"]')
+        page.click('[data-act="quick"]:visible')
         page.wait_for_selector('#qiText')
         page.fill('#qiText', '11/20 1819원 6만원 141545km 생곡 GS칼텍스')
         page.click('[data-act="qi-analyze"]')

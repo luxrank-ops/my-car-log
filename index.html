@@ -40,6 +40,7 @@
     <!-- 홈 -->
     <section class="view" id="view-home" hidden>
       <div id="briefingCard"></div>
+      <div id="homeLibrary"></div>
       <div class="stat-grid" id="homeStats"></div>
       <div class="card" id="dueCard"></div>
       <div class="card" id="recentCard"></div>
@@ -64,12 +65,13 @@
 
     <!-- 설명서 + AI 비서 -->
     <section class="view" id="view-manual" hidden>
+      <div id="manualLibrary"></div>
       <div class="card assistant" id="assistantCard">
         <div class="assistant-head">
           <span class="ai-dot"></span>
           <div>
             <div class="assistant-title">내 차 데이터 + 설명서 AI 비서</div>
-            <div class="assistant-sub">주행거리·정비·연비 기록과 취급설명서를 함께 읽고 답합니다</div>
+            <div class="assistant-sub">차량별 저장 자료와 기록을 읽고, 완료했다고 말한 일정을 반영합니다</div>
           </div>
         </div>
         <div class="chat-log" id="chatLog"></div>
@@ -135,7 +137,7 @@
         <div class="btn-row">
           <button class="btn danger ghost" id="btnReset" data-act="reset">기록 초기화(기본 데이터로)</button>
         </div>
-        <p class="tiny muted">기록은 이 폰의 브라우저(IndexedDB)에만 저장됩니다. 서버로 보내지 않습니다.</p>
+        <p class="tiny muted">기록과 자료는 이 브라우저에 저장됩니다. Gemini 심층 답변에는 해당 차량의 기록과 관련 발췌문이 Google로 전송됩니다. 자료실의 원본은 ‘Google로 파일 보내 본문 읽기’를 누를 때만 전송됩니다.</p>
       </div>
 
       <div class="card">
@@ -183,14 +185,14 @@
       <span class="apanel-ico">🤖</span>
       <div style="flex:1;min-width:0">
         <div class="apanel-title">AI 비서 <span class="pill b" id="agentEngine" style="font-size:9.5px">오프라인 엔진</span></div>
-        <div class="apanel-sub">기록 등록·화면 이동·내보내기를 말로 시키세요</div>
+        <div class="apanel-sub">차량 자료를 물어보거나 일정 완료를 알려 주세요</div>
       </div>
       <button class="icon-btn" id="agentClose" aria-label="닫기">✕</button>
     </div>
     <div class="apanel-log" id="agentLog"></div>
     <div class="chat-suggest" id="agentSuggest"></div>
     <form class="chat-form" id="agentForm">
-      <input type="text" id="agentInput" autocomplete="off" placeholder="예) 11/28 5만원 송산주유소 주유 넣어줘">
+      <input type="text" id="agentInput" autocomplete="off" placeholder="예) 콜로라도 환경개선부담금 납부했어">
       <button class="btn primary" type="submit">전송</button>
     </form>
   </div>
@@ -209,11 +211,14 @@
 <script src="js/core.js"></script>
 <script src="js/seed.js"></script>
 <script src="js/manuals.js"></script>
+<script src="js/library.js"></script>
 <script src="js/db.js"></script>
+<script src="js/tasks.js"></script>
 <script src="js/parser.js"></script>
 <script src="js/ai.js"></script>
 <script src="js/agent.js"></script>
 <script src="js/xlsx-export.js"></script>
+<script src="js/library-ui.js"></script>
 <script src="js/app.js"></script>
 </body>
 </html>

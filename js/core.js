@@ -139,10 +139,35 @@
     return String(s == null ? '' : s).toLowerCase().replace(/\s+/g, ' ').trim();
   }
 
+  function vehicleNameRE(name) {
+    const escaped = String(name).trim().replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    return new RegExp('(^|[^가-힣a-z0-9])' + escaped + '(?=$|[^가-힣a-z0-9]|은|는|이|가|의|에|을|를|으로|로|랑|도|과|와|하고)', 'ig');
+  }
+  const plateRE = /\d{2,3}\s*(?![만천월년일])[가-힣]\s*\d{4}(?!\d)/g;
+  function withoutVehicle(text, v) {
+    let s = String(text).normalize('NFKC').replace(plateRE, ' ');
+    for (const name of [v.fullName, v.name]) if (name) s = s.replace(vehicleNameRE(name), '$1 ');
+    return s;
+  }
+  // 번호판으로 동명을 구분하되, 여러 대를 지목하면 추측하지 않는다.
+  // 차명은 단어 시작에서만 찾아 '브레이크'를 '레이'로 오인하지 않는다.
+  function vehicleScope(text, vehicles, activeId) {
+    const q = String(text || '').normalize('NFKC');
+    const compact = x => String(x || '').replace(/[\s/]/g, '').toLowerCase();
+    const plates = q.match(plateRE) || [];
+    const names = vehicles.filter(v => [v.name, v.fullName].some(name => name && vehicleNameRE(name).test(q)));
+    if (plates.length) {
+      const keys = new Set(plates.map(compact));
+      const hits = vehicles.filter(v => keys.has(compact(v.plate)));
+      return keys.size === 1 && hits.length === 1 && names.every(v => v.name === hits[0].name) ? hits[0] : null;
+    }
+    return names.length ? (names.length === 1 ? names[0] : null) : vehicles.find(v => v.id === activeId) || null;
+  }
+
   const CORE = {
     DAY, $, $$, esc, parseNum, num, won, round1, round2, clamp,
     todayISO, toDate, addDays, daysBetween, dday, ddayLabel, fmtDate, fmtDateShort,
-    addMonths, weekdayKo, monthKey, nowStamp, uid, sum, sortBy, groupBy, median, highlight, normalize, pad
+    addMonths, weekdayKo, monthKey, nowStamp, uid, sum, sortBy, groupBy, median, highlight, normalize, pad, vehicleScope, withoutVehicle
   };
 
   global.CORE = CORE;

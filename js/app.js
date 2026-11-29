@@ -7,7 +7,19 @@
 
   const S = { tab: 'home', vid: null, catVeh: 'all', cat: '전체', query: '', chat: [], sw: 'none', installPrompt: null, editing: null, quickPhotos: [], editPhotos: [], zoomPhotos: [], ocrQueue: null, ocrTotal: 0, ocrSeq: 0, ocrPhotoIdx: null, agentChat: [], agentPending: {} };
   const MAX_PHOTOS = 4;
-  let deferredPrompt = null;
+  let deferredPrompt = null, chatVehicle = null;
+  const libraryUI = window.createLibraryUI({ openSheet, renderAll, showToast, confirmDelete });
+
+  function resetChats() {
+    chatVehicle = S.vid;
+    S.chat = [{ role: 'a', text: '차량의 기록·저장 자료·설명서를 함께 보고 있습니다. 자료 제목이나 궁금한 내용을 물어보세요. 완료한 일정을 말하면 앱 기록에 반영합니다.' }];
+    S.agentChat = [];
+    S.agentPending = {};
+  }
+  function agentContext(thread) {
+    const last = thread[thread.length - 1];
+    return { vehicles: DB.vehicles(), vehicleId: S.vid, today: C.todayISO(), focus: last && last.focus };
+  }
 
   /* ================= 부트 ================= */
   async function boot() {
@@ -19,12 +31,6 @@
     }
     const vs = DB.vehicles();
     S.vid = DB.settings().activeVehicle && DB.vehicle(DB.settings().activeVehicle) ? DB.settings().activeVehicle : (vs[0] && vs[0].id);
-    const d = new Date();
-    $('#todayLabel').textContent = d.getFullYear() + '년 ' + (d.getMonth() + 1) + '월 ' + d.getDate() + '일 ' + C.weekdayKo(C.todayISO()) + '요일 · ' + (vs.length) + '대 관리 중';
-    // 첫 브리핑 인사
-    if (!S.chat.length) {
-      S.chat.push({ role: 'a', text: '안녕하세요. ' + vs.length + '대의 기록·설명서·정비 주기를 함께 보고 있습니다.\n\n예) "레이 엔진오일 몇 리터야?", "브레이크 소음 나는데 보증 남았어?", "콜로라도 4H 언제 써?"', refs: [] });
-    }
     bindEvents();
     renderAll();
     $('#boot').hidden = true;
@@ -56,6 +62,7 @@
     });
     $('#btnQuickTop').addEventListener('click', () => openQuickInput());
     window.addEventListener('beforeinstallprompt', e => { e.preventDefault(); deferredPrompt = e; S.installPrompt = true; });
+    window.addEventListener('car-log-storage-error', () => showToast('기기 저장 실패 · 저장 공간과 권한을 확인해 주세요.', 'err'));
     window.addEventListener('online', () => showToast('온라인 · 오프라인 기록도 그대로입니다', 'ok'));
     const pv = $('#photoViewClose');
     if (pv) pv.addEventListener('click', closePhotoViewer);
@@ -85,6 +92,7 @@
     if (e.target.closest('[data-close]')) { closeSheet(); return; }
     if (!t) return;
     const act = t.dataset.act, id = t.dataset.id;
+    if (act.startsWith('lib-')) { libraryUI.handle(t); return; }
     switch (act) {
       case 'vehicle': selectVehicle(id); break;
       case 'quick': openQuickInput(); break;
@@ -97,7 +105,8 @@
       case 'reg-consumable': openMaintForm({ itemKey: t.dataset.item }); break;
       case 'ask': ask(t.dataset.q); break;
       case 'ref': openManualDetail(id); break;
-      case 'gemini': geminiDeep(t.dataset.q); break;
+      case 'gemini': geminiDeep(t.dataset.q, t.dataset.vid, t.dataset.chat === 'agent'); break;
+      case 'task-toggle': toggleTask(t); break;
       case 'fill-odo': fillOdometerSuggestion(); break;
       case 'qi-sample': fillQuickSample(); break;
       case 'qi-photo': $('#fileReceipt').click(); break;
@@ -124,7 +133,7 @@
       case 'add-vehicle': openVehicleForm(); break;
       case 'edit-vehicle': openVehicleForm(DB.vehicle(id)); break;
       case 'del-vehicle': confirmDelete('이 차량과 기록을 모두 삭제할까요?', () => { DB.removeVehicle(id); S.vid = DB.vehicles()[0] && DB.vehicles()[0].id; renderAll(); showToast('삭제했습니다'); }); break;
-      case 'reset': confirmDelete('모든 기록을 기본 데이터로 되돌릴까요? (내가 추가한 기록은 사라집니다)', () => { DB.reset().then(() => { S.vid = DB.vehicles()[0].id; renderAll(); closeSheet(); showToast('기본 데이터로 되돌렸습니다', 'ok'); }); }); break;
+      case 'reset': confirmDelete('모든 기록을 기본 데이터로 되돌릴까요? (내가 추가한 기록은 사라집니다)', () => { DB.reset().then(() => { S.vid = DB.vehicles()[0].id; resetChats(); renderAll(); closeSheet(); showToast('기본 데이터로 되돌렸습니다', 'ok'); }); }); break;
       case 'install': promptInstall(); break;
       case 'save-fuel': saveFuelForm(); break;
       case 'save-maint': saveMaintForm(); break;
@@ -152,6 +161,7 @@
 
   /* ================= 렌더 ================= */
   function renderAll() {
+    if (S.vid !== chatVehicle) resetChats();
     renderVehTabs();
     $$('.tab').forEach(b => b.classList.toggle('active', b.dataset.tab === S.tab));
     ['home', 'fuel', 'maint', 'manual', 'settings'].forEach(k => {
@@ -167,6 +177,8 @@
 
   function renderVehTabs() {
     const vs = DB.vehicles();
+    const d = new Date();
+    $('#todayLabel').textContent = d.getFullYear() + '년 ' + (d.getMonth() + 1) + '월 ' + d.getDate() + '일 ' + C.weekdayKo(C.todayISO()) + '요일 · ' + (vs.length) + '대 관리 중';
     $('#vehTabs').innerHTML = vs.map(v => `
       <button class="veh-chip ${v.id === S.vid ? 'on' : ''}" data-act="vehicle" data-id="${esc(v.id)}" style="--c:${esc(v.color || '#7aa2ff')}">
         <span class="dot"></span>${esc(v.name)} ${esc(v.plate)}
@@ -179,6 +191,7 @@
   function renderHome() {
     const v = DB.vehicle(S.vid);
     if (!v) { $('#briefingCard').innerHTML = '<div class="card empty">차량을 먼저 추가해 주세요.</div>'; return; }
+    $('#homeLibrary').innerHTML = libraryUI.entry(v);
     const items = AI.briefing(v.id);
     const stats = AI.fuelStats(v.id);
 
@@ -239,6 +252,9 @@
       </div>`;
 
     const dues = AI.dues(v.id).slice(0, 6);
+    const docs = DB.documents(v.id);
+    const taskRefs = id => id ? docs.filter(d => d.reminderId === id).map(d => `<button class="mini" data-act="lib-view" data-vid="${esc(v.id)}" data-id="${esc(d.id)}">📁 ${esc(d.title)}</button>`).join(' ') : '';
+    const done = DB.reminders(v.id).filter(r => r.completedAt).sort((a, b) => b.completedAt.localeCompare(a.completedAt));
     $('#dueCard').innerHTML = `
       <div class="vhead">
         <div class="badge" style="--cbg:${esc(v.color)}22;--c:${esc(v.color)}">${vehEmoji(v)}</div>
@@ -250,9 +266,10 @@
       <h2 style="font-size:13px;margin:4px 0 8px">챙길 일정</h2>
       ${dues.length ? dues.map(d => `
         <div class="kv-row" style="padding:7px 0;border-top:1px solid var(--line)">
-          <span>${esc(d.icon)} ${esc(d.title)}<div class="tiny" style="color:var(--ink3)">${esc(d.note || '')}</div></span>
-          <b style="color:${d.days < 0 ? '#dd3b3b' : d.days <= 30 ? '#d98300' : 'var(--ink)'}">${C.ddayLabel(d.date)}</b>
+          <span>${esc(d.icon)} ${esc(d.title)}<div class="tiny" style="color:var(--ink3)">${esc(d.note || '')}</div>${taskRefs(d.id)}</span>
+          <span class="task-end"><b style="color:${d.days < 0 ? '#dd3b3b' : d.days <= 30 ? '#d98300' : 'var(--ink)'}">${C.ddayLabel(d.date)}</b>${d.id ? `<button class="mini" data-act="task-toggle" data-vid="${esc(v.id)}" data-id="${esc(d.id)}" data-done="1">완료</button>` : ''}</span>
         </div>`).join('') : '<div class="muted">등록된 일정이 없습니다.</div>'}
+      ${done.length ? `<details class="task-history"><summary>완료한 일정 ${done.length}건</summary>${done.map(r => `<div class="kv-row"><span>${esc(r.title)}<small>${esc(window.TASKS.status(r))}</small>${taskRefs(r.id)}</span><button class="mini" data-act="task-toggle" data-vid="${esc(v.id)}" data-id="${esc(r.id)}" data-done="0">되돌리기</button></div>`).join('')}</details>` : ''}
     `;
 
     const recent = recentRecords(v.id, 4);
@@ -261,6 +278,15 @@
         <button class="mini" data-act="quick">＋ 빠른 입력</button></div>
       ${recent.length ? recent.map(recCard).join('') : '<div class="muted">아직 기록이 없습니다. 주유할 때 AI 빠른 입력을 써 보세요.</div>'}
     `;
+  }
+
+  async function toggleTask(btn) {
+    btn.disabled = true;
+    const done = btn.dataset.done === '1';
+    try {
+      await DB.setReminderDone(btn.dataset.vid, btn.dataset.id, done);
+      renderAll(); showToast(done ? '앱에 완료로 기록했습니다.' : '미완료 일정으로 되돌렸습니다.', 'ok');
+    } catch (e) { btn.disabled = false; showToast(e.message, 'err'); }
   }
 
   function recentRecords(vid, n) {
@@ -404,6 +430,7 @@
 
   /* ---------- 설명서 · AI ---------- */
   function renderManual() {
+    $('#manualLibrary').innerHTML = libraryUI.entry(DB.vehicle(S.vid));
     const vs = DB.vehicles();
     $('#manualCatChips').innerHTML = MAN.CATS.map(c =>
       `<button class="chip ${S.cat === c ? 'on' : ''}" data-act="filter-cat" data-id="${esc(c)}">${esc(c)}</button>`).join('');
@@ -422,16 +449,22 @@
     renderManualList();
   }
 
+  function referencesHTML(m, chat) {
+    const manuals = (m.refs || []).map(id => {
+      const it = MAN.get(id);
+      return it ? `<button data-act="ref" data-id="${esc(id)}">📖 ${esc(it.title.slice(0, 18))}</button>` : '';
+    }).join('');
+    const docs = (m.docRefs || []).map(d => `<button data-act="lib-view" data-vid="${esc(d.vehicleId)}" data-id="${esc(d.id)}">📁 ${esc(d.title)}</button>`).join('');
+    const deep = m.canGemini && AI.geminiKey() ? `<button data-act="gemini" data-chat="${chat}" data-vid="${esc(m.vehicleId)}" data-q="${esc(m.q)}">🔮 Gemini로 더 깊게</button>` : '';
+    return manuals + docs + deep;
+  }
+
   function renderChat() {
     const log = $('#chatLog');
-    log.innerHTML = S.chat.map((m, i) => {
+    log.innerHTML = S.chat.map(m => {
       if (m.role === 'q') return `<div class="msg q">${esc(m.text)}</div>`;
-      const refs = (m.refs || []).map(id => {
-        const it = MAN.get(id);
-        return it ? `<button data-act="ref" data-id="${esc(id)}">📖 ${esc(it.title.slice(0, 18))}</button>` : '';
-      }).join('');
-      const gem = (m.canGemini && AI.geminiKey()) ? `<button data-act="gemini" data-q="${esc(m.q || '')}">🔮 Gemini로 더 깊게</button>` : '';
-      return `<div class="msg a">${esc(m.text)}${(refs || gem) ? `<div class="mref">${refs}${gem}</div>` : ''}</div>`;
+      const refs = referencesHTML(m, 'manual');
+      return `<div class="msg a">${esc(m.text)}${refs ? `<div class="mref">${refs}</div>` : ''}</div>`;
     }).join('');
     log.scrollTop = log.scrollHeight;
     const chips = ['레이 엔진오일 몇 리터야?', '브레이크 소음 나는데 보증 남았어?', '콜로라도 4H 언제 써?', '연비 왜 떨어졌지?', '다음 정비 뭐 있어?', '차박 안전하게 자는 법'];
@@ -475,26 +508,31 @@
     `, '');
   }
 
-  function ask(q) {
-    S.chat.push({ role: 'q', text: q });
-    const a = AI.answer(q, S.vid);
-    S.chat.push({ role: 'a', text: a.text, refs: a.refs, canGemini: true, q });
-    renderChat();
-  }
-
-  async function geminiDeep(q) {
-    if (!AI.geminiKey()) { showToast('설정에서 Gemini 키를 먼저 넣어 주세요', 'err'); return; }
-    S.chat.push({ role: 'a', text: '🔮 Gemini가 내 차 기록과 설명서를 함께 읽고 답변을 준비하고 있습니다…' });
+  async function ask(q) {
+    const thread = S.chat, ctx = agentContext(thread);
+    const msg = { role: 'a', text: '⏳ 확인 중…' };
+    thread.push({ role: 'q', text: q }, msg);
     renderChat();
     try {
-      const r = await AI.geminiChat(q, S.vid);
-      S.chat.pop();
-      S.chat.push({ role: 'a', text: '🔮 ' + r.text, refs: r.refs });
-    } catch (e) {
-      S.chat.pop();
-      S.chat.push({ role: 'a', text: 'Gemini 호출에 실패했습니다: ' + e.message + '\n\n키와 모델명을 확인하거나, 위의 로컬 답변을 그대로 쓰셔도 됩니다.' });
-    }
-    renderChat();
+      const r = await window.AGENT.manageReminder(q, ctx);
+      const a = r || AI.answer(q, ctx.vehicleId);
+      Object.assign(msg, { text: r ? r.say : a.text, refs: a.refs, docRefs: a.docRefs, focus: a.focus,
+        vehicleId: a.vehicleId || ctx.vehicleId, canGemini: !r || (!!r.docRefs && r.changed == null), q });
+      if (r && r.changed) renderAll();
+    } catch (e) { msg.text = '처리하지 못했습니다: ' + e.message; }
+    if (thread === S.chat) renderChat();
+  }
+
+  async function geminiDeep(q, vid, agent) {
+    if (!AI.geminiKey()) { showToast('설정에서 Gemini 키를 먼저 넣어 주세요', 'err'); return; }
+    const thread = agent ? S.agentChat : S.chat, render = agent ? renderAgentLog : renderChat;
+    const msg = { role: 'a', text: '🔮 Gemini가 해당 차량의 기록과 관련 자료를 읽는 중…' };
+    thread.push(msg); render();
+    try {
+      const r = await AI.geminiChat(q, vid);
+      Object.assign(msg, { text: '🔮 ' + r.text, refs: r.refs, docRefs: r.docRefs });
+    } catch (e) { msg.text = 'Gemini 호출에 실패했습니다: ' + e.message + '\n위의 로컬 답변은 그대로 사용할 수 있습니다.'; }
+    render();
   }
 
   /* ---------- 설정 ---------- */
@@ -506,12 +544,13 @@
       ? '<span class="pill g">키 저장됨 · 이 폰에만 보관</span> 영수증 사진 OCR과 심층 답변이 켜졌습니다.'
       : '<span class="pill">키 없음</span> 문자·메모 파서, 진단·예측, 매뉴얼 검색은 키 없이 모두 동작합니다.';
     const pats = (window.AGENT && window.AGENT.patternCount) ? window.AGENT.patternCount() : 0;
-    $('#keyState').innerHTML += '<div style="margin-top:8px">🤖 AI 비서: <b>' + (s.geminiKey ? '로컬 우선 · 애매한 요청만 Gemini' : '오프라인 엔진만') + '</b>'
+    $('#keyState').innerHTML += '<div style="margin-top:8px">🤖 AI 비서: <b>' + (s.geminiKey ? '로컬 우선 · 애매한 요청만 Gemini' : '로컬 오프라인 엔진만') + '</b>'
       + (pats ? ' · <span class="pill b">학습 패턴 ' + pats + '개</span> <button class="mini" data-act="clear-patterns">삭제</button>' : '') + '</div>';
     $('#vehicleAdmin').innerHTML = DB.vehicles().map(v => `
       <div class="veh-admin-row">
         <div class="badge" style="width:34px;height:34px;border-radius:10px;display:grid;place-items:center;background:${esc(v.color)}22;color:${esc(v.color)}">${vehEmoji(v)}</div>
         <div style="flex:1"><div class="nm">${esc(v.name)} ${esc(v.plate)}</div><div class="sub">${esc(v.fullName || '')} · ${v.odometer ? num(v.odometer) + 'km' : '주행거리 미입력'}</div></div>
+        <button class="mini" data-act="lib-open" data-vid="${esc(v.id)}">자료실</button>
         <button class="mini" data-act="edit-vehicle" data-id="${esc(v.id)}">수정</button>
         ${DB.vehicles().length > 1 ? `<button class="mini" data-act="del-vehicle" data-id="${esc(v.id)}">삭제</button>` : ''}
       </div>`).join('');
@@ -576,7 +615,7 @@
   }
   function closeSheet() {
     $('#sheet').hidden = true;
-    document.body.style.overflow = '';
+    document.body.style.overflow = $('#agentWrap').hidden ? '' : 'hidden';
   }
   function confirmDelete(msg, fn) {
     openSheet('확인', `<p style="font-size:13.5px;line-height:1.6">${esc(msg)}</p>`,
@@ -1131,16 +1170,17 @@
   }
 
   /* ================= AI 비서 (앱 컨트롤) ================= */
-  const AGENT_SUGGEST = ['주유 탭 열어줘', '11/28 5만원 송산주유소 주유 넣어줘', '엔진오일 교환 8만원 오토큐 정비 등록', '엑셀 내보내줘', '콜로라도로 바꿔줘', '연비 어때?'];
+  const AGENT_SUGGEST = ['남은 일정 알려줘', '정보 저장소 열어줘', '주유 탭 열어줘', '11/28 5만원 송산주유소 주유 넣어줘', '엔진오일 교환 8만원 오토큐 정비 등록', '엑셀 내보내줘', '콜로라도로 바꿔줘', '연비 어때?'];
 
   function openAgent() {
     $('#agentWrap').hidden = false;
     document.body.style.overflow = 'hidden';
-    $('#agentEngine').textContent = AI.geminiKey() ? 'Gemini 연결됨' : '오프라인 엔진';
+    $('#agentEngine').textContent = AI.geminiKey() ? '로컬 + Gemini' : '오프라인 엔진';
+    $('.apanel-sub').textContent = (DB.vehicle(S.vid) || {}).name + ' · 자료 조회 및 일정 관리';
     if (!S.agentChat.length) {
       S.agentChat.push({
         role: 'a',
-        text: '안녕하세요! 말로 시키면 앱 안의 일을 바로 처리합니다.\n\n예) "주유 탭 열어줘"\n예) "11/28 5만원 송산주유소 주유 넣어줘"\n예) "엔진오일 교환 8만원 오토큐 정비 등록"\n예) "엑셀 내보내줘" · "설명서에서 공기압 찾아줘"' + (AI.geminiKey() ? '\n\n확실한 명령은 폰 안에서 즉시 처리하고, 애매한 말만 Gemini가 이해합니다. Gemini가 처리한 표현은 학습해 둡니다.' : '\n\n지금은 오프라인 엔진으로 동작합니다. 설정에서 Gemini 키를 넣으면 애매한 말도 이해하고, 배운 표현은 다음부터 스스로 처리합니다.')
+        text: '차량 자료를 찾아 답하고, 완료한 일정은 앱에 바로 기록합니다. 실제 결제는 하지 않습니다.\n\n예) "콜로라도 환경개선부담금 납부했어"\n예) "저장소에 어떤 자료가 있어?"\n예) "주유 탭 열어줘"\n예) "11/28 5만원 송산주유소 주유 넣어줘"\n예) "엔진오일 교환 8만원 오토큐 정비 등록"\n예) "엑셀 내보내줘" · "설명서에서 공기압 찾아줘"' + (AI.geminiKey() ? '\n\n확실한 명령은 폰 안에서 즉시 처리하고, 애매한 말만 Gemini가 이해합니다. Gemini가 처리한 표현은 학습해 둡니다.' : '\n\n지금은 오프라인 엔진으로 동작합니다. 설정에서 Gemini 키를 넣으면 애매한 말도 이해하고, 배운 표현은 다음부터 스스로 처리합니다.')
       });
     }
     renderAgentLog();
@@ -1160,10 +1200,7 @@
       const badge = m.source === 'gemini'
         ? '<span class="pill" style="background:#f0eafe;color:#6a3fd4">✨ Gemini</span>'
         : m.learned ? '<span class="pill g">학습 패턴</span>' : '';
-      const refs = (m.refs || []).map(rid => {
-        const it = MAN.get(rid);
-        return it ? `<button data-act="ref" data-id="${esc(rid)}">📖 ${esc(it.title.slice(0, 18))}</button>` : '';
-      }).join('');
+      const refs = referencesHTML(m, 'agent');
       return `<div class="msg a">${badge ? `<div class="mref" style="margin:0 0 5px">${badge}</div>` : ''}${esc(m.text)}${refs ? `<div class="mref">${refs}</div>` : ''}</div>`;
     }).join('');
     log.scrollTop = log.scrollHeight;
@@ -1203,19 +1240,20 @@
   async function sendAgent(q) {
     q = String(q || '').trim();
     if (!q) return;
-    S.agentChat.push({ role: 'q', text: q });
-    S.agentChat.push({ role: 'a', text: '⏳ 처리 중…' });
+    const thread = S.agentChat, ctx = agentContext(thread);
+    const msg = { role: 'a', text: '⏳ 처리 중…' };
+    thread.push({ role: 'q', text: q }, msg);
     renderAgentLog();
     let r;
-    try {
-      r = await window.AGENT.handle(q, { vehicles: DB.vehicles(), vehicleId: S.vid, today: C.todayISO() });
-    } catch (e) {
-      r = { say: '처리에 실패했습니다: ' + e.message, actions: [] };
-    }
-    S.agentChat.pop();
+    try { r = await window.AGENT.handle(q, ctx); }
+    catch (e) { r = { say: '처리에 실패했습니다: ' + e.message, actions: [] }; }
+    if (r.changed) renderAll();
+    if (thread !== S.agentChat) return;
+    Object.assign(msg, { text: r.say, refs: r.refs, docRefs: r.docRefs, focus: r.focus, source: r.source,
+      learned: r.learned, canGemini: r.source === 'local' && r.docRefs && r.docRefs.length && !r.changed,
+      vehicleId: r.vehicleId || ctx.vehicleId, q });
     const writes = [];
     (r.actions || []).forEach(a => { if (window.AGENT.isWrite(a)) writes.push(a); else runAgentAction(a); });
-    if (r.say) S.agentChat.push({ role: 'a', text: r.say, refs: r.refs, source: r.source, learned: r.learned });
     writes.forEach(a => {
       const card = { id: C.uid('ag'), action: a, status: 'pending' };
       S.agentPending[card.id] = card;
@@ -1239,6 +1277,7 @@
       }
       case 'export_xlsx': doExportXlsx(); break;
       case 'export_json': doExportJson(); break;
+      case 'open_library': closeAgent(); libraryUI.open(a.vehicleId); break;
       case 'open_quick': closeAgent(); openQuickInput(); break;
       case 'search_manual':
         S.tab = 'manual'; S.query = a.query; renderAll();
@@ -1303,11 +1342,11 @@
         try {
           const obj = JSON.parse(reader.result);
           DB.importJSON(obj).then(() => {
-            S.chat = [];
-            S.vid = DB.vehicles()[0].id;
+            S.vid = DB.settings().activeVehicle || DB.vehicles()[0].id;
+            resetChats();
             renderAll();
             showToast('백업을 복원했습니다 · 차량 ' + DB.vehicles().length + '대', 'ok');
-          });
+          }).catch(err => showToast('복원 실패: ' + err.message, 'err'));
         } catch (err) {
           showToast('복원 실패: ' + err.message, 'err');
         }

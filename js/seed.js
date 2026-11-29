@@ -231,6 +231,7 @@
       maintLogs: MAINT_LOGS,
       schedules: SCHEDULES,
       reminders: REMINDERS,
+      documents: [],
       settings: { activeVehicle: 'ray', geminiKey: '', geminiModel: 'gemini-3.1-flash-lite' }
     }));
   }

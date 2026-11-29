@@ -6,7 +6,7 @@
   const STORE = 'kv';
   const KEY = 'state';
   const LS_KEY = 'car-log-pwa-state';
-  const SCHEMA = 3;
+  const SCHEMA = 4;
 
   let dbPromise = null;
   let state = null;
@@ -60,12 +60,16 @@
 
   function ensureShape(s) {
     const base = global.SEED.build();
-    if (!s || typeof s !== 'object') return base;
+    if (!s || typeof s !== 'object') s = base;
     ['vehicles', 'fuelLogs', 'maintLogs', 'schedules', 'reminders'].forEach(k => {
       if (!Array.isArray(s[k])) s[k] = base[k];
     });
     s.settings = Object.assign({}, base.settings, s.settings || {});
-    if (!s.meta) s.meta = { seeded: true, schema: SCHEMA, seededAt: global.CORE.nowStamp() };
+    if (!s.vehicles.some(v => v.id === s.settings.activeVehicle)) s.settings.activeVehicle = (s.vehicles[0] || {}).id;
+    if (s.documents == null) s.documents = []; // v3 백업·기존 설치에는 저장소가 없다
+    if (!Array.isArray(s.documents) || s.documents.some(d => !d || !d.id ||
+        !s.vehicles.some(v => v.id === d.vehicleId) || !validDocument(d))) throw new Error('차량 자료 형식이 올바르지 않습니다.');
+    s.meta = Object.assign({ seeded: true, seededAt: global.CORE.nowStamp() }, s.meta, { schema: SCHEMA });
     return s;
   }
 
@@ -97,16 +101,18 @@
 
   function persistNow() {
     const snapshot = state;
-    if (mode === 'idb') {
-      return idbSet(KEY, snapshot).catch(() => { mode = 'local'; lsSet(snapshot); });
-    }
-    lsSet(snapshot);
+    // 이미 열린 DB의 쓰기 실패를 숨기고 localStorage로 바꾸면 다음 부팅 때 옛 DB를 읽게 된다.
+    if (mode === 'idb') return idbSet(KEY, snapshot);
+    if (!lsSet(snapshot)) return Promise.reject(new Error('저장 공간 또는 브라우저 저장 권한을 확인해 주세요.'));
     return Promise.resolve();
   }
 
   function persist() {
     if (persistTimer) clearTimeout(persistTimer);
-    persistTimer = setTimeout(() => { persistTimer = null; persistNow(); }, 60);
+    persistTimer = setTimeout(() => {
+      persistTimer = null;
+      persistNow().catch(() => global.dispatchEvent(new Event('car-log-storage-error')));
+    }, 60);
     return Promise.resolve();
   }
 
@@ -130,6 +136,81 @@
   }
   function reminders(vehicleId) {
     return state.reminders.filter(r => !vehicleId || r.vehicleId === vehicleId);
+  }
+  // 자료와 완료 처리는 반드시 (차량 ID, 항목 ID) 쌍으로 접근한다.
+  function documents(vehicleId) { return state.documents.filter(d => d.vehicleId === vehicleId).reverse(); }
+  function requireVehicle(id) {
+    if (!state.vehicles.some(v => v.id === id)) throw new Error('대상 차량을 찾지 못했습니다.');
+  }
+  function validDocument(d) {
+    const L = global.LIBRARY;
+    return typeof d.title === 'string' && d.title.trim() && d.title.length <= L.MAX_TITLE &&
+      typeof d.text === 'string' && d.text.trim() && d.text.length <= L.MAX_TEXT && (!d.file || L.validFile(d.file));
+  }
+
+  // 이 변경들은 저장이 실제 끝난 후에만 성공을 알리고, 용량 초과 등 실패 시 되돌린다.
+  async function storeChanges(...edits) {
+    const undo = edits.map(([list, prev, next]) => {
+      const index = prev ? list.indexOf(prev) : list.length;
+      list.splice(index, prev ? 1 : 0, ...(next ? [next] : []));
+      return () => {
+        const at = next ? list.indexOf(next) : index;
+        if (at >= 0) list.splice(at, next ? 1 : 0, ...(prev ? [prev] : []));
+      };
+    });
+    try { await flush(); } catch (e) {
+      undo.reverse().forEach(fn => fn());
+      throw new Error('저장하지 못했습니다. 기기 저장 공간과 저장 권한을 확인해 주세요.');
+    }
+  }
+  async function saveDocument(vehicleId, input, id) {
+    requireVehicle(vehicleId);
+    const prev = id && state.documents.find(d => d.vehicleId === vehicleId && d.id === id);
+    if (id && !prev) throw new Error('자료를 찾지 못했습니다.');
+    const doc = { id: id || global.CORE.uid('doc'), vehicleId, title: input.title.trim(), text: input.text.trim(),
+      file: input.file || null, reminderId: (prev && prev.reminderId) || null, updatedAt: global.CORE.nowStamp() };
+    if (!validDocument(doc)) throw new Error('제목(100자 이내)과 AI가 참조할 본문(5만 자 이내)을 확인해 주세요.');
+    await storeChanges([state.documents, prev, doc]);
+    return doc;
+  }
+  async function removeDocument(vehicleId, id) {
+    requireVehicle(vehicleId);
+    const doc = state.documents.find(d => d.vehicleId === vehicleId && d.id === id);
+    if (!doc) throw new Error('자료를 찾지 못했습니다.');
+    await storeChanges([state.documents, doc, null]);
+  }
+  // 고지서/메모를 기존 일정의 근거로 연결하거나, 확인한 기한으로 새 일정을 만든다.
+  // 원본 삭제는 일정의 완료 이력을 지우지 않는다.
+  async function linkDocument(vehicleId, docId, reminderId, draft) {
+    requireVehicle(vehicleId);
+    const doc = state.documents.find(d => d.vehicleId === vehicleId && d.id === docId);
+    if (!doc) throw new Error('이 차량의 자료를 찾지 못했습니다.');
+    const rows = reminders(vehicleId), edits = [];
+    let reminder;
+    if (reminderId) {
+      reminder = rows.find(r => r.id === reminderId);
+      if (!reminder) throw new Error('이 차량의 일정을 찾지 못했습니다.');
+    } else {
+      const title = draft.title.trim(), due = draft.due;
+      if (!title || title.length > 100 || !/^\d{4}-\d{2}-\d{2}$/.test(due) || global.CORE.addDays(due, 0) !== due) throw new Error('일정 이름과 올바른 기한을 입력해 주세요.');
+      reminder = rows.find(r => r.title === title && r.due === due);
+      if (!reminder) {
+        reminder = { id: global.CORE.uid('r'), vehicleId, title, due, kind: draft.kind === 'tax' ? 'tax' : 'task' };
+        edits.push([state.reminders, null, reminder]);
+      }
+    }
+    edits.push([state.documents, doc, Object.assign({}, doc, { reminderId: reminder.id })]);
+    await storeChanges(...edits);
+    return reminder;
+  }
+  async function setReminderDone(vehicleId, id, done) {
+    requireVehicle(vehicleId);
+    const r = state.reminders.find(r => r.vehicleId === vehicleId && r.id === id);
+    if (!r) throw new Error('이 차량의 일정을 찾지 못했습니다.');
+    if (!!r.completedAt === done) return { reminder: r, changed: false };
+    const next = Object.assign({}, r, { completedAt: done ? global.CORE.nowStamp() : null });
+    await storeChanges([state.reminders, r, next]);
+    return { reminder: next, changed: true };
   }
   function settings() { return state.settings; }
 
@@ -226,6 +307,7 @@
     state.maintLogs = state.maintLogs.filter(m => m.vehicleId !== id);
     state.schedules = state.schedules.filter(s => s.vehicleId !== id);
     state.reminders = state.reminders.filter(r => r.vehicleId !== id);
+    state.documents = state.documents.filter(d => d.vehicleId !== id);
     if (state.settings.activeVehicle === id && state.vehicles[0]) state.settings.activeVehicle = state.vehicles[0].id;
     persist();
   }
@@ -246,17 +328,19 @@
     };
   }
 
-  function importJSON(obj) {
+  async function importJSON(obj) {
     const d = obj && obj.data ? obj.data : obj;
-    if (!d || !Array.isArray(d.vehicles)) throw new Error('차계부 백업 파일이 아닙니다');
+    if (!d || !Array.isArray(d.vehicles) || !d.vehicles.length) throw new Error('차계부 백업 파일이 아닙니다');
+    const previous = state;
     state = ensureShape(d);
     state.meta.seeded = true;
     state.meta.importedAt = global.CORE.nowStamp();
-    return flush().then(() => state);
+    try { await flush(); } catch (err) { state = previous; throw err; }
+    return state;
   }
 
   async function reset() {
-    state = global.SEED.build();
+    state = ensureShape(global.SEED.build());
     state.meta = { seeded: true, schema: SCHEMA, seededAt: global.CORE.nowStamp(), resetAt: global.CORE.nowStamp() };
     await flush();
     return state;
@@ -272,12 +356,21 @@
     return null;
   }
 
+  // 겹친 완료 보고·업로드에서 두 번째 호출이 첫 번째 저장의 성공을 앞질러 답하지 않도록 한다.
+  let writes = Promise.resolve();
+  const inOrder = fn => (...args) => {
+    const result = writes.then(() => fn(...args));
+    writes = result.catch(() => {});
+    return result;
+  };
+
   const DB = {
     init, flush, persist, getState, mode: () => mode,
     vehicles, vehicle, fuelLogs, maintLogs, schedules, reminders, settings, setSetting,
     addFuel, updateFuel, removeFuel, addMaint, updateMaint, removeMaint,
-    addVehicle, updateVehicle, removeVehicle, removeReminder,
-    exportJSON, importJSON, reset, storageEstimate, SCHEMA
+    addVehicle, updateVehicle, removeVehicle, removeReminder, setReminderDone: inOrder(setReminderDone),
+    documents, saveDocument: inOrder(saveDocument), removeDocument: inOrder(removeDocument), linkDocument: inOrder(linkDocument),
+    exportJSON, importJSON: inOrder(importJSON), reset: inOrder(reset), storageEstimate, SCHEMA
   };
 
   global.DB = DB;

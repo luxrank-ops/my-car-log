@@ -97,12 +97,8 @@
   }
 
   function detectVehicle(text, vehicles) {
-    const t = text.replace(/\s/g, '');
-    const hit = (vehicles || []).find(v => t.indexOf(String(v.plate).replace('/', '')) >= 0);
-    if (hit) return { vehicleId: hit.id, by: '번호판' };
-    const byName = (vehicles || []).find(v => t.indexOf(v.name) >= 0 || t.indexOf(v.fullName.replace(/\s/g, '')) >= 0);
-    if (byName) return { vehicleId: byName.id, by: '차명' };
-    return { vehicleId: null, by: null };
+    const hit = C.vehicleScope(text, vehicles || [], null);
+    return { vehicleId: hit ? hit.id : null, by: hit ? (text.replace(/\s/g, '').includes(hit.plate) ? '번호판' : '차명') : null };
   }
 
   function stripNoise(text) {

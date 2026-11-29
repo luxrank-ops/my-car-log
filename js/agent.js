@@ -42,6 +42,7 @@
         out.tab = TABS[a.tab] ? a.tab : null;
         return out.tab ? out : null;
       }
+      case 'open_library':
       case 'select_vehicle': {
         const v = findVehicle(ctx, a.vehicle || a.vehicleId || a.id);
         if (!v) return null;
@@ -58,6 +59,7 @@
       }
       case 'add_fuel': {
         const v = findVehicle(ctx, a.vehicle || a.vehicleId) || null;
+        if ((a.vehicle || a.vehicleId) && !v) return null;
         out.vehicleId = v ? v.id : ctx.vehicleId;
         out.date = normDate(a.date);
         out.station = String(a.station || '').trim();
@@ -71,6 +73,7 @@
       }
       case 'add_maint': {
         const v = findVehicle(ctx, a.vehicle || a.vehicleId) || null;
+        if ((a.vehicle || a.vehicleId) && !v) return null;
         out.vehicleId = v ? v.id : ctx.vehicleId;
         out.date = normDate(a.date);
         out.item = String(a.item || '').trim();
@@ -163,10 +166,36 @@
     };
   }
 
+  function fromAnswer(a) {
+    return { say: a.text, refs: a.refs, docRefs: a.docRefs, focus: a.focus, vehicleId: a.vehicleId,
+      actions: [], source: 'local', confident: !!a.intent };
+  }
+
+  // 두 채팅창의 완료 처리는 같은 경로를 사용한다. 모델 출력이나 업로드한 본문은 이 함수에 넣지 않는다.
+  async function manageReminder(text, ctx) {
+    const p = global.TASKS.plan(text, ctx.vehicleId, ctx.focus);
+    if (!p) return null;
+    if (!p.completeId) return fromAnswer(global.AI.answer(text, ctx.vehicleId, ctx.focus));
+    const r = await global.TASKS.apply(p);
+    return { say: r.text, focus: r.focus, vehicleId: r.vehicleId, changed: r.changed, actions: [], source: 'local', confident: true };
+  }
+
+  const questionWords = /[?？]|어때|알려|얼마|뭐야|언제|몇|보여|열어|남았|있어|있나|인가|나는데|어쩌지|어떻게|궁금|왜|뭔가|뭐가|뭘|어떤|차이|인지|일까|까요|나요|갈까|할까|때문|어디|찾아|검색/;
+
   /* ---------- 로컬 엔진 (오프라인) ---------- */
   function localHandle(text, ctx) {
     const t = String(text || '').trim();
     if (!t) return { say: '무엇을 도와드릴까요?', actions: [], source: 'local', confident: true };
+
+    const v = global.CORE.vehicleScope(t, ctx.vehicles, ctx.vehicleId);
+    if (!v) return { say: '등록된 차량 번호판 하나를 지정해 주세요.', actions: [], source: 'local', confident: true };
+    if (/(?:자료실|정보\s*저장소)\s*(?:를|좀)?\s*(?:열어|열기|로 이동)/.test(t)) {
+      return { say: v.name + ' 정보 저장소를 엽니다.', actions: [{ do: 'open_library', vehicleId: v.id }], source: 'local', confident: true };
+    }
+    // 자료 조회는 명령 학습/금액 파서보다 먼저, 출처를 포함해 읽기 전용으로 답한다.
+    if ((!/백업|엑셀/.test(t) && global.LIBRARY.isLibraryQuery(t)) || (questionWords.test(t) && !/탭|화면|설명서에서|매뉴얼에서/.test(t) && global.LIBRARY.search(t, v).length)) {
+      return fromAnswer(global.AI.answer(t, v.id));
+    }
 
     // 0) 학습된 패턴 — Gemini가 이전에 처리한 표현을 로컬이 바로 처리
     const learned = learnedLookup(t);
@@ -214,8 +243,8 @@
     }
 
     // 4) 차량 전환
-    const vehHit = ctx.vehicles.find(v => t.indexOf(v.name) >= 0 || t.indexOf(String(v.plate)) >= 0);
-    if (vehHit && /(바꿔|바꾸|변경|전환|선택|으로)/.test(t) && !/\d/.test(t.replace(/번|대|km|키로/g, ''))) {
+    const vehHit = global.CORE.vehicleScope(t, ctx.vehicles, null);
+    if (vehHit && /(바꿔|바꾸|변경|전환|선택|으로)/.test(t) && !/\d/.test(global.CORE.withoutVehicle(t, vehHit))) {
       return { say: vehHit.name + '(' + vehHit.plate + ')로 전환합니다.', actions: [{ do: 'select_vehicle', vehicle: vehHit.id }], source: 'local', confident: true };
     }
 
@@ -227,21 +256,21 @@
     }
 
     // 6) 기록 등록 — 파서가 읽고, 금액 등 핵심 값이 실제로 있을 때만 제안 (질문 오작동 방지)
-    const looksQuestion = /(\?|어때|알려|얼마|뭐야|언제|몇\s|보여|열어|남았|있어|있나|인가|나는데|어쩌지|어떻게|궁금|왜|뭔가|뭐가|뭘|어떤|차이|인지|일까|까요|나요|갈까|할까|때문)/.test(t);
+    const looksQuestion = questionWords.test(t);
     if (!looksQuestion && global.PARSER) {
       const p = global.PARSER.parse(t, { vehicles: ctx.vehicles, today: today() });
       if (recordReady(p)) return proposeRecord(p);
     }
 
     // 6-2) 등록·기록 동사가 있는데 파서가 못 읽음 → 불확실 (Gemini 승격 대상)
-    if (/(넣어|넣음|기록|등록|저장|추가|남겨|써줘|갈았|갈았어|교체했|교환했)/.test(t)) {
+    if (!looksQuestion && /(넣어|넣음|기록|등록|저장|추가|남겨|써줘|갈았|갈았어|교체했|교환했)/.test(t)) {
       return { say: null, actions: [], source: 'local', confident: false };
     }
 
     // 7) 일반 질문 → 내장 Q&A (의도가 잡히면 로컬로 확정, 아니면 불확실)
     if (global.AI) {
       const a = global.AI.answer(t, ctx.vehicleId);
-      return { say: a.text, refs: a.refs, actions: [], source: 'local', confident: !!a.intent };
+      return fromAnswer(a);
     }
     return { say: null, actions: [], source: 'local', confident: false };
   }
@@ -263,18 +292,24 @@
     '2. 날짜가 "오늘/어제" 등이면 기준일로 환산해라.',
     '3. 질문·상담이면 actions는 []로 두고 say에만 300자 이내로 답해라. 내 차 데이터가 있으면 근거로 써라.',
     '4. 여러 일을 한꺼번에 시키면 actions에 순서대로 담아라.',
-    '5. say는 친근한 해요체, 2문장 이내.'
+    '5. 일정 완료는 로컬 전용이다. 완료했다고 말하거나 납부를 대행하지 마라. say는 해요체, 2문장 이내.'
   ].join('\n');
 
   async function geminiHandle(text, ctx) {
     const AI = global.AI;
     const key = AI.geminiKey();
     if (!key) return null;
+    const v = global.CORE.vehicleScope(text, ctx.vehicles, ctx.vehicleId);
+    if (!v) return null;
+    if (questionWords.test(text) || global.LIBRARY.isLibraryQuery(text)) {
+      const r = await AI.geminiChat(text, v.id);
+      return { say: r.text, refs: r.refs, docRefs: r.docRefs, vehicleId: v.id, source: 'gemini', actions: [] };
+    }
     const prompt = GEMINI_SYS
       + '\n\n[기준일] ' + ctx.today
       + '\n[차량 목록] ' + ctx.vehicles.map(v => v.name + '(' + v.plate + ', id=' + v.id + ')').join(', ')
       + '\n[현재 선택 차량 id] ' + ctx.vehicleId
-      + '\n[내 차 데이터]\n' + AI.vehContext(ctx.vehicleId)
+      + '\n[내 차 데이터]\n' + AI.vehContext(v.id)
       + '\n\n[사용자 요청] ' + text;
     const res = await fetch('https://generativelanguage.googleapis.com/v1beta/models/' + encodeURIComponent(AI.geminiModel()) + ':generateContent?key=' + encodeURIComponent(key), {
       method: 'POST',
@@ -302,6 +337,8 @@
      1. 로컬 엔진이 먼저 판단 → 확실하면(confident) 그대로 실행 (무료·즉시·오프라인)
      2. 애매할 때만 Gemini로 승격 → 성공하면 표현을 학습해 다음엔 로컬이 처리 */
   async function handle(text, ctx) {
+    const managed = await manageReminder(text, ctx);
+    if (managed) return managed;
     const local = localHandle(text, ctx);
     local.actions = normActions(local.actions, ctx);
     const hasKey = !!(global.AI && global.AI.geminiKey());
@@ -327,7 +364,7 @@
     return local;
   }
 
-  const AGENT = { handle, localHandle, geminiHandle, normAction, normActions, isWrite, TABS, learnPattern, clearPatterns, patternCount, normKey };
+  const AGENT = { handle, manageReminder, localHandle, geminiHandle, normAction, normActions, isWrite, TABS, learnPattern, clearPatterns, patternCount, normKey };
   global.AGENT = AGENT;
   if (typeof module !== 'undefined' && module.exports) module.exports = AGENT;
 })(typeof window !== 'undefined' ? window : globalThis);

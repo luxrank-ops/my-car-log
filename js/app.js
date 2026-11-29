@@ -109,6 +109,7 @@
       case 'ep-del': removeEditPhoto(Number(t.dataset.idx)); break;
       case 'ep-view': openPhotoViewer(S.editPhotos, Number(t.dataset.idx)); break;
       case 'view-photo': viewRecordPhotos(t.dataset.kind, id, Number(t.dataset.idx || 0)); break;
+      case 'clear-patterns': window.AGENT.clearPatterns(); renderSettings(); showToast('학습한 패턴을 지웠습니다'); break;
       case 'agask': sendAgent(t.dataset.q); break;
       case 'agent-ok': confirmAgentAction(id); break;
       case 'agent-no': cancelAgentAction(id); break;
@@ -504,6 +505,9 @@
     $('#keyState').innerHTML = s.geminiKey
       ? '<span class="pill g">키 저장됨 · 이 폰에만 보관</span> 영수증 사진 OCR과 심층 답변이 켜졌습니다.'
       : '<span class="pill">키 없음</span> 문자·메모 파서, 진단·예측, 매뉴얼 검색은 키 없이 모두 동작합니다.';
+    const pats = (window.AGENT && window.AGENT.patternCount) ? window.AGENT.patternCount() : 0;
+    $('#keyState').innerHTML += '<div style="margin-top:8px">🤖 AI 비서: <b>' + (s.geminiKey ? '로컬 우선 · 애매한 요청만 Gemini' : '오프라인 엔진만') + '</b>'
+      + (pats ? ' · <span class="pill b">학습 패턴 ' + pats + '개</span> <button class="mini" data-act="clear-patterns">삭제</button>' : '') + '</div>';
     $('#vehicleAdmin').innerHTML = DB.vehicles().map(v => `
       <div class="veh-admin-row">
         <div class="badge" style="width:34px;height:34px;border-radius:10px;display:grid;place-items:center;background:${esc(v.color)}22;color:${esc(v.color)}">${vehEmoji(v)}</div>
@@ -1136,7 +1140,7 @@
     if (!S.agentChat.length) {
       S.agentChat.push({
         role: 'a',
-        text: '안녕하세요! 말로 시키면 앱 안의 일을 바로 처리합니다.\n\n예) "주유 탭 열어줘"\n예) "11/28 5만원 송산주유소 주유 넣어줘"\n예) "엔진오일 교환 8만원 오토큐 정비 등록"\n예) "엑셀 내보내줘" · "설명서에서 공기압 찾아줘"' + (AI.geminiKey() ? '' : '\n\n지금은 오프라인 엔진으로 동작합니다. 설정에서 Gemini 키를 넣으면 더 자연스럽게 알아듣습니다.')
+        text: '안녕하세요! 말로 시키면 앱 안의 일을 바로 처리합니다.\n\n예) "주유 탭 열어줘"\n예) "11/28 5만원 송산주유소 주유 넣어줘"\n예) "엔진오일 교환 8만원 오토큐 정비 등록"\n예) "엑셀 내보내줘" · "설명서에서 공기압 찾아줘"' + (AI.geminiKey() ? '\n\n확실한 명령은 폰 안에서 즉시 처리하고, 애매한 말만 Gemini가 이해합니다. Gemini가 처리한 표현은 학습해 둡니다.' : '\n\n지금은 오프라인 엔진으로 동작합니다. 설정에서 Gemini 키를 넣으면 애매한 말도 이해하고, 배운 표현은 다음부터 스스로 처리합니다.')
       });
     }
     renderAgentLog();
@@ -1153,11 +1157,14 @@
     log.innerHTML = S.agentChat.map(m => {
       if (m.role === 'q') return `<div class="msg q">${esc(m.text)}</div>`;
       if (m.card) return `<div class="msg a" style="width:100%;max-width:100%">${agentCardHTML(m.card)}</div>`;
+      const badge = m.source === 'gemini'
+        ? '<span class="pill" style="background:#f0eafe;color:#6a3fd4">✨ Gemini</span>'
+        : m.learned ? '<span class="pill g">학습 패턴</span>' : '';
       const refs = (m.refs || []).map(rid => {
         const it = MAN.get(rid);
         return it ? `<button data-act="ref" data-id="${esc(rid)}">📖 ${esc(it.title.slice(0, 18))}</button>` : '';
       }).join('');
-      return `<div class="msg a">${esc(m.text)}${refs ? `<div class="mref">${refs}</div>` : ''}</div>`;
+      return `<div class="msg a">${badge ? `<div class="mref" style="margin:0 0 5px">${badge}</div>` : ''}${esc(m.text)}${refs ? `<div class="mref">${refs}</div>` : ''}</div>`;
     }).join('');
     log.scrollTop = log.scrollHeight;
     $('#agentSuggest').innerHTML = AGENT_SUGGEST.map(c => `<button data-act="agask" data-q="${esc(c)}">${esc(c)}</button>`).join('');
@@ -1208,7 +1215,7 @@
     S.agentChat.pop();
     const writes = [];
     (r.actions || []).forEach(a => { if (window.AGENT.isWrite(a)) writes.push(a); else runAgentAction(a); });
-    if (r.say) S.agentChat.push({ role: 'a', text: r.say, refs: r.refs });
+    if (r.say) S.agentChat.push({ role: 'a', text: r.say, refs: r.refs, source: r.source, learned: r.learned });
     writes.forEach(a => {
       const card = { id: C.uid('ag'), action: a, status: 'pending' };
       S.agentPending[card.id] = card;

@@ -99,10 +99,96 @@
 
   function isWrite(a) { return WRITE_ACTIONS.indexOf(a.do) >= 0; }
 
+  /* ---------- 패턴 학습 ----------
+     Gemini가 처리한 명령 표현을 폰에 저장해 두고, 같은 말이 오면
+     다음부터는 로컬 엔진이 즉시 처리한다 (점점 Gemini를 덜 부르게 됨). */
+  const PAT_KEY = 'agentPatterns';
+  const PAT_MAX = 100;
+
+  function normKey(t) {
+    return String(t || '').toLowerCase().replace(/[\s.,!?~ㅋㅎ]+/g, '');
+  }
+  function getPatterns() {
+    try {
+      const db = global.DB;
+      const arr = db && db.settings ? db.settings()[PAT_KEY] : null;
+      return Array.isArray(arr) ? arr.slice() : [];
+    } catch (e) { return []; }
+  }
+  function savePatterns(arr) {
+    try { if (global.DB && global.DB.setSetting) global.DB.setSetting(PAT_KEY, arr.slice(-PAT_MAX)); } catch (e) { /* 저장 불가 무시 */ }
+  }
+  function clearPatterns() { savePatterns([]); }
+  function patternCount() { return getPatterns().length; }
+
+  function learnedLookup(text) {
+    const key = normKey(text);
+    if (!key) return null;
+    const pats = getPatterns();
+    const hit = pats.find(p => p.key === key);
+    if (hit) { hit.hits = (hit.hits || 0) + 1; hit.lastAt = today(); savePatterns(pats); }
+    return hit || null;
+  }
+
+  function learnPattern(text, result) {
+    if (!result || !result.actions || result.actions.length !== 1) return; // 단일 액션만 학습
+    const a = result.actions[0];
+    if (['navigate', 'export_xlsx', 'export_json', 'open_quick', 'search_manual', 'select_vehicle', 'add_fuel', 'add_maint'].indexOf(a.do) < 0) return;
+    const key = normKey(text);
+    if (!key || key.length < 3) return;
+    const pats = getPatterns();
+    const entry = { key, do: a.do, tab: a.tab || null, query: a.query || null, vehicleId: a.vehicleId || null, hits: 0, createdAt: today() };
+    const exist = pats.find(p => p.key === key);
+    if (exist) Object.assign(exist, entry); else pats.push(entry);
+    savePatterns(pats);
+  }
+
+  // 에이전트가 기록 카드를 제안해도 되는 최소 조건 (파서는 폼 채우기용으로 항상 ok를 줄 수 있음)
+  function recordReady(p) {
+    return !!(p && p.ok && (p.type === 'fuel' ? p.amount != null : (p.total != null || p.parts != null || p.labor != null)));
+  }
+
+  function proposeRecord(p) {
+    if (p.type === 'fuel') {
+      return {
+        say: '주유 기록으로 이해했습니다. 아래 내용이 맞으면 등록합니다.',
+        actions: [{ do: 'add_fuel', vehicleId: p.vehicleId, date: p.date, station: p.station, amount: p.amount, unitPrice: p.unitPrice, liters: p.liters, odometer: p.odometer }],
+        source: 'local', confident: true
+      };
+    }
+    return {
+      say: '정비 기록으로 이해했습니다. 아래 내용이 맞으면 등록합니다.',
+      actions: [{ do: 'add_maint', vehicleId: p.vehicleId, date: p.date, item: p.itemText || p.item, itemKey: p.itemKey, shop: p.shop, total: p.total, parts: p.parts, labor: p.labor, odometer: p.odometer }],
+      source: 'local', confident: true
+    };
+  }
+
   /* ---------- 로컬 엔진 (오프라인) ---------- */
   function localHandle(text, ctx) {
     const t = String(text || '').trim();
-    if (!t) return { say: '무엇을 도와드릴까요?', actions: [], source: 'local' };
+    if (!t) return { say: '무엇을 도와드릴까요?', actions: [], source: 'local', confident: true };
+
+    // 0) 학습된 패턴 — Gemini가 이전에 처리한 표현을 로컬이 바로 처리
+    const learned = learnedLookup(t);
+    if (learned) {
+      if (learned.do === 'navigate' && TABS[learned.tab]) return { say: TABS[learned.tab] + ' 화면을 엽니다. (학습한 패턴)', actions: [{ do: 'navigate', tab: learned.tab }], source: 'local', learned: true, confident: true };
+      if (['export_xlsx', 'export_json', 'open_quick'].indexOf(learned.do) >= 0) return { say: '학습한 패턴으로 바로 처리합니다.', actions: [{ do: learned.do }], source: 'local', learned: true, confident: true };
+      if (learned.do === 'search_manual' && learned.query) return { say: '설명서에서 "' + learned.query + '"을 검색합니다. (학습한 패턴)', actions: [{ do: 'search_manual', query: learned.query }], source: 'local', learned: true, confident: true };
+      if (learned.do === 'select_vehicle' && learned.vehicleId) {
+        const lv = findVehicle(ctx, learned.vehicleId);
+        if (lv) return { say: lv.name + '로 전환합니다. (학습한 패턴)', actions: [{ do: 'select_vehicle', vehicle: lv.id }], source: 'local', learned: true, confident: true };
+      }
+      if ((learned.do === 'add_fuel' || learned.do === 'add_maint') && global.PARSER) {
+        const lp = global.PARSER.parse(t, { vehicles: ctx.vehicles, today: today() });
+        if (recordReady(lp)) {
+          const r = proposeRecord(lp);
+          r.learned = true;
+          r.say += ' (학습한 패턴)';
+          return r;
+        }
+      }
+      // 학습 패턴 적용 불가 → 일반 흐름으로
+    }
 
     // 1) 화면 이동
     if (/(열어|보여|보여줘|이동|가자|가줘|켜줘|띄워)/.test(t)) {
@@ -111,61 +197,53 @@
           : /정비|소모품/.test(t) ? 'maint'
             : /주유|연비|기름|유류비/.test(t) ? 'fuel'
               : /홈|처음|메인/.test(t) ? 'home' : null;
-      if (tab) return { say: TABS[tab] + ' 화면을 엽니다.', actions: [{ do: 'navigate', tab }], source: 'local' };
+      if (tab) return { say: TABS[tab] + ' 화면을 엽니다.', actions: [{ do: 'navigate', tab }], source: 'local', confident: true };
     }
 
     // 2) 내보내기
     if (/엑셀|엑셀파일/.test(t) && /(내보내|만들어|다운|저장|뽑아)/.test(t)) {
-      return { say: '엑셀 파일을 만듭니다. (전체요약·주유기록·정비기록·차량정보 4개 시트)', actions: [{ do: 'export_xlsx' }], source: 'local' };
+      return { say: '엑셀 파일을 만듭니다. (전체요약·주유기록·정비기록·차량정보 4개 시트)', actions: [{ do: 'export_xlsx' }], source: 'local', confident: true };
     }
     if (/백업/.test(t) && /(내보내|저장|만들어|다운)/.test(t)) {
-      return { say: 'JSON 백업 파일을 만듭니다.', actions: [{ do: 'export_json' }], source: 'local' };
+      return { say: 'JSON 백업 파일을 만듭니다.', actions: [{ do: 'export_json' }], source: 'local', confident: true };
     }
 
     // 3) AI 빠른 입력 열기
     if (/빠른\s*입력|빨리\s*입력/.test(t)) {
-      return { say: 'AI 빠른 입력을 엽니다.', actions: [{ do: 'open_quick' }], source: 'local' };
+      return { say: 'AI 빠른 입력을 엽니다.', actions: [{ do: 'open_quick' }], source: 'local', confident: true };
     }
 
     // 4) 차량 전환
     const vehHit = ctx.vehicles.find(v => t.indexOf(v.name) >= 0 || t.indexOf(String(v.plate)) >= 0);
     if (vehHit && /(바꿔|바꾸|변경|전환|선택|으로)/.test(t) && !/\d/.test(t.replace(/번|대|km|키로/g, ''))) {
-      return { say: vehHit.name + '(' + vehHit.plate + ')로 전환합니다.', actions: [{ do: 'select_vehicle', vehicle: vehHit.id }], source: 'local' };
+      return { say: vehHit.name + '(' + vehHit.plate + ')로 전환합니다.', actions: [{ do: 'select_vehicle', vehicle: vehHit.id }], source: 'local', confident: true };
     }
 
     // 5) 설명서 검색
     const searchM = t.match(/(?:설명서|매뉴얼)에서\s*(.+?)(?:을|를|좀)?\s*(?:찾아|검색)/) || t.match(/(.+?)\s*(?:찾아줘|검색해줘)$/);
     if (searchM) {
       const q = searchM[1].trim();
-      if (q) return { say: '설명서에서 "' + q + '"을 검색합니다.', actions: [{ do: 'search_manual', query: q }], source: 'local' };
+      if (q) return { say: '설명서에서 "' + q + '"을 검색합니다.', actions: [{ do: 'search_manual', query: q }], source: 'local', confident: true };
     }
 
-    // 6) 기록 등록 — 문자·메모 파서가 읽을 수 있으면 확인 후 등록
-    const looksQuestion = /(\?|어때|알려|얼마|뭐야|뭐야\?|언제|몇\s|보여|열어|남았|있어|있나|인가|나는데|어쩌지|어떻게)/.test(t);
+    // 6) 기록 등록 — 파서가 읽고, 금액 등 핵심 값이 실제로 있을 때만 제안 (질문 오작동 방지)
+    const looksQuestion = /(\?|어때|알려|얼마|뭐야|언제|몇\s|보여|열어|남았|있어|있나|인가|나는데|어쩌지|어떻게|궁금|왜|뭔가|뭐가|뭘|어떤|차이|인지|일까|까요|나요|갈까|할까|때문)/.test(t);
     if (!looksQuestion && global.PARSER) {
       const p = global.PARSER.parse(t, { vehicles: ctx.vehicles, today: today() });
-      if (p.ok) {
-        if (p.type === 'fuel') {
-          return {
-            say: '주유 기록으로 이해했습니다. 아래 내용이 맞으면 등록합니다.',
-            actions: [{ do: 'add_fuel', vehicleId: p.vehicleId, date: p.date, station: p.station, amount: p.amount, unitPrice: p.unitPrice, liters: p.liters, odometer: p.odometer }],
-            source: 'local'
-          };
-        }
-        return {
-          say: '정비 기록으로 이해했습니다. 아래 내용이 맞으면 등록합니다.',
-          actions: [{ do: 'add_maint', vehicleId: p.vehicleId, date: p.date, item: p.itemText || p.item, itemKey: p.itemKey, shop: p.shop, total: p.total, parts: p.parts, labor: p.labor, odometer: p.odometer }],
-          source: 'local'
-        };
-      }
+      if (recordReady(p)) return proposeRecord(p);
     }
 
-    // 7) 일반 질문 → 내장 Q&A
+    // 6-2) 등록·기록 동사가 있는데 파서가 못 읽음 → 불확실 (Gemini 승격 대상)
+    if (/(넣어|넣음|기록|등록|저장|추가|남겨|써줘|갈았|갈았어|교체했|교환했)/.test(t)) {
+      return { say: null, actions: [], source: 'local', confident: false };
+    }
+
+    // 7) 일반 질문 → 내장 Q&A (의도가 잡히면 로컬로 확정, 아니면 불확실)
     if (global.AI) {
       const a = global.AI.answer(t, ctx.vehicleId);
-      return { say: a.text, refs: a.refs, actions: [], source: 'local' };
+      return { say: a.text, refs: a.refs, actions: [], source: 'local', confident: !!a.intent };
     }
-    return { say: '이해하지 못했습니다. 예) "주유 탭 열어줘", "11/28 5만원 송산주유소 주유 넣어줘", "엑셀 내보내줘"', actions: [], source: 'local' };
+    return { say: null, actions: [], source: 'local', confident: false };
   }
 
   /* ---------- Gemini 엔진 (선택) ---------- */
@@ -220,26 +298,36 @@
     };
   }
 
-  /* ---------- 진입점 ---------- */
+  /* ---------- 진입점: 로컬 우선 캐스케이드 ----------
+     1. 로컬 엔진이 먼저 판단 → 확실하면(confident) 그대로 실행 (무료·즉시·오프라인)
+     2. 애매할 때만 Gemini로 승격 → 성공하면 표현을 학습해 다음엔 로컬이 처리 */
   async function handle(text, ctx) {
-    if (global.AI && global.AI.geminiKey()) {
-      try {
-        const r = await geminiHandle(text, ctx);
-        if (r && (r.say || r.actions.length)) return r;
-      } catch (e) {
-        const local = localHandle(text, ctx);
-        local.actions = normActions(local.actions, ctx);
-        local.say = '⚠️ Gemini 연결 실패(' + e.message + ') — 내장 엔진으로 처리했습니다.\n\n' + (local.say || '');
-        local.geminiError = e.message;
-        return local;
+    const local = localHandle(text, ctx);
+    local.actions = normActions(local.actions, ctx);
+    const hasKey = !!(global.AI && global.AI.geminiKey());
+    if (local.confident || !hasKey) {
+      if (!local.say && !local.actions.length) {
+        local.say = '이해하지 못했습니다. 이렇게 말해 보세요.\n· "주유 탭 열어줘"\n· "11/28 5만원 송산주유소 주유 넣어줘"\n· "엑셀 내보내줘"';
       }
+      return local;
     }
-    const r = localHandle(text, ctx);
-    r.actions = normActions(r.actions, ctx);
-    return r;
+    try {
+      const r = await geminiHandle(text, ctx);
+      if (r && (r.say || r.actions.length)) {
+        if (r.actions.length) learnPattern(text, r);
+        return r;
+      }
+    } catch (e) {
+      local.say = (local.say ? local.say + '\n\n' : '') + '⚠️ Gemini 연결 실패(' + e.message + ') — 오프라인 엔진으로 처리했습니다.';
+      local.geminiError = e.message;
+      if (!local.say.trim()) local.say = '이해하지 못했습니다. 조금 다르게 말해 주세요.';
+      return local;
+    }
+    if (!local.say && !local.actions.length) local.say = '이해하지 못했습니다. 조금 다르게 말해 주세요.';
+    return local;
   }
 
-  const AGENT = { handle, localHandle, geminiHandle, normAction, normActions, isWrite, TABS };
+  const AGENT = { handle, localHandle, geminiHandle, normAction, normActions, isWrite, TABS, learnPattern, clearPatterns, patternCount, normKey };
   global.AGENT = AGENT;
   if (typeof module !== 'undefined' && module.exports) module.exports = AGENT;
 })(typeof window !== 'undefined' ? window : globalThis);

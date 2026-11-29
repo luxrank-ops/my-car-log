@@ -43,9 +43,19 @@
       out.push({ raw, value, kind, index });
     };
     let m;
+    // 복합 금액: 9만5천원 / 9만5천
+    const reManCheon = /(\d+(?:\.\d+)?)\s*만\s*(\d+(?:\.\d+)?)\s*천\s*(원)?/g;
+    const spans = [];
+    while ((m = reManCheon.exec(text))) {
+      push(m[0], parseFloat(m[1]) * 10000 + parseFloat(m[2]) * 1000, 'man', m.index);
+      spans.push([m.index, m.index + m[0].length]);
+    }
     // 6만원 / 6.5만원 / 6만
     const reMan = /(\d+(?:\.\d+)?)\s*만\s*(원)?/g;
-    while ((m = reMan.exec(text))) push(m[0], parseFloat(m[1]) * 10000, 'man', m.index);
+    while ((m = reMan.exec(text))) {
+      if (spans.some(s => m.index >= s[0] && m.index < s[1])) continue;
+      push(m[0], parseFloat(m[1]) * 10000, 'man', m.index);
+    }
     // 60,000원
     const reWon = /(\d{1,3}(?:,\d{3})+|\d+)\s*원/g;
     while ((m = reWon.exec(text))) push(m[0], Number(m[1].replace(/,/g, '')), 'won', m.index);

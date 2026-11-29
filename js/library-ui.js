@@ -65,7 +65,7 @@
         function sync(reset) {
           const current = rows.find(r => r.id === sel.value);
           if (reset) update.checked = false;
-          $('#docUpdateRow').hidden = !current || !!current.completedAt || B.isFollowUp(current) || current.source === 'policy';
+          $('#docUpdateRow').hidden = !current || !!current.completedAt || B.isFollowUp(current) || B.isAppointment(current) || current.source === 'policy';
           const edit = sel.value === 'new' || update.checked;
           $('#docNewTask').hidden = !edit; $('#docNewTask').querySelectorAll('input,select').forEach(el => { el.disabled = !edit; });
           $('#docKindRow').hidden = sel.value !== 'new'; $('#docDue').required = $('#docTaskTitle').required = edit;

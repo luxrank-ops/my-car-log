@@ -19,6 +19,7 @@
     { "src": "icons/icon-maskable-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
   ],
   "shortcuts": [
+    { "name": "차량 캘린더", "short_name": "캘린더", "url": "./index.html#calendar" },
     { "name": "AI 빠른 입력", "short_name": "빠른 입력", "url": "./index.html#quick" },
     { "name": "주유 기록", "short_name": "주유", "url": "./index.html#fuel" }
   ]

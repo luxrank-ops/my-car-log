@@ -4,7 +4,7 @@
 (function (global) {
   'use strict';
 
-  const TABS = { home: '홈', fuel: '주유', maint: '정비', manual: 'AI·설명서', settings: '설정' };
+  const TABS = { home: '홈', fuel: '주유', maint: '정비', calendar: '캘린더', manual: 'AI·설명서', settings: '설정' };
   const WRITE_ACTIONS = ['add_fuel', 'add_maint'];
 
   /* ---------- 액션 정규화 ---------- */
@@ -239,7 +239,7 @@
 
     // 1) 화면 이동
     if (/(열어|보여|보여줘|이동|가자|가줘|켜줘|띄워)/.test(t)) {
-      const tab = /설정/.test(t) ? 'settings'
+      const tab = /캘린더|달력/.test(t) ? 'calendar' : /설정/.test(t) ? 'settings'
         : /설명서|매뉴얼|취급/.test(t) ? 'manual'
           : /정비|소모품/.test(t) ? 'maint'
             : /주유|연비|기름|유류비/.test(t) ? 'fuel'
@@ -300,7 +300,7 @@
     '가능한 actions:',
     '- {"do":"add_fuel","date":"YYYY-MM-DD","station":"주유소","amount":원,"unitPrice":원,"liters":L,"odometer":km,"vehicle":"차량명 또는 번호판"} — 주유 기록 등록(사용자 확인 후 저장)',
     '- {"do":"add_maint","date":"YYYY-MM-DD","item":"정비항목","shop":"정비소","total":원,"odometer":km,"vehicle":"차량명"} — 정비 기록 등록(사용자 확인 후 저장)',
-    '- {"do":"navigate","tab":"home|fuel|maint|manual|settings"} — 화면 이동',
+    '- {"do":"navigate","tab":"home|fuel|maint|calendar|manual|settings"} — 화면 이동',
     '- {"do":"select_vehicle","vehicle":"차량명 또는 번호판"} — 차량 전환',
     '- {"do":"export_xlsx"} — 엑셀 내보내기 / {"do":"export_json"} — JSON 백업',
     '- {"do":"open_quick"} — AI 빠른 입력 열기',

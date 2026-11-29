@@ -121,6 +121,77 @@ def main():
         page.screenshot(path=os.path.join(SHOT_DIR, '02_quick_parse.png'), full_page=True)
         page.click('#sheetPanel .sheet-head [data-close]')
 
+        print('\n[3-2] AI 빠른 입력 — 사진 첨부', flush=True)
+        import zlib as _zlib, struct as _struct
+        def _png(path, w=64, h=48):
+            def chunk(tag, data):
+                c = _struct.pack('>I', len(data)) + tag + data
+                return c + _struct.pack('>I', _zlib.crc32(tag + data) & 0xffffffff)
+            raw = b''.join(b'\x00' + bytes([190, 60, 60]) * w for _ in range(h))
+            with open(path, 'wb') as fp:
+                fp.write(b'\x89PNG\r\n\x1a\n'
+                         + chunk(b'IHDR', _struct.pack('>IIBBBBB', w, h, 8, 2, 0, 0, 0))
+                         + chunk(b'IDAT', _zlib.compress(raw))
+                         + chunk(b'IEND', b''))
+        img_path = os.path.join(SHOT_DIR, 'receipt-test.png')
+        _png(img_path)
+
+        fuel_before = page.evaluate('() => DB.getState().fuelLogs.length')
+        page.click('[data-act="quick"]')
+        page.wait_for_selector('#qiText')
+        check('사진 첨부 칩 + 다중 선택 입력', page.is_visible('[data-act="qi-photo"]')
+              and page.evaluate('() => document.querySelector("#fileReceipt").multiple'))
+        page.set_input_files('#fileReceipt', img_path)
+        page.wait_for_selector('#qiPhotoStrip .qphoto img', timeout=5000)
+        check('첨부 사진 썸네일 표시', page.evaluate('() => document.querySelectorAll("#qiPhotoStrip .qphoto").length') == 1)
+        # Gemini 키가 없으므로 OCR 없이 텍스트를 직접 넣어 분석
+        page.fill('#qiText', '11/21 1820원 5만원 141600km 송산주유소')
+        page.click('[data-act="qi-analyze"]')
+        page.wait_for_selector('#qiResult .form-grid')
+        head_txt = page.inner_text('#qiResult')
+        check('분석 결과에 첨부 사진 안내', '첨부 사진' in head_txt and '1장' in head_txt, head_txt[:120].replace('\n', ' '))
+        page.click('[data-act="qi-save"]')
+        page.wait_for_timeout(500)
+        newlog = page.evaluate('() => DB.getState().fuelLogs[DB.getState().fuelLogs.length-1]')
+        check('기록에 사진 저장', isinstance(newlog.get('photos'), list) and len(newlog['photos']) == 1
+              and str(newlog['photos'][0]).startswith('data:image/jpeg'), len(newlog.get('photos') or []))
+        check('주유 건수 +1', page.evaluate('() => DB.getState().fuelLogs.length') == fuel_before + 1)
+        photo_fuel_id = newlog['id']
+
+        # 목록 썸네일 → 전체화면 뷰어
+        page.evaluate('() => { APP.S.tab="fuel"; APP.renderAll(); }')
+        page.wait_for_timeout(300)
+        thumbs = page.evaluate('() => document.querySelectorAll("#fuelList .qphoto img").length')
+        check('주유 목록에 사진 썸네일', thumbs >= 1, thumbs)
+        page.click('#fuelList .qphoto img')
+        page.wait_for_selector('#photoView:not([hidden])')
+        check('사진 뷰어 열림 · 카운터', page.inner_text('#photoViewCount') == '1 / 1', page.inner_text('#photoViewCount'))
+        page.screenshot(path=os.path.join(SHOT_DIR, '02b_photo_viewer.png'))
+        page.click('#photoViewClose')
+        page.wait_for_selector('#photoView', state='hidden')
+
+        # 수정 폼에서 사진 관리 (추가 → 삭제 → 저장)
+        page.click(f'#fuelList [data-act="edit-fuel"][data-id="{photo_fuel_id}"]')
+        page.wait_for_selector('#editPhotoStrip .qphoto img')
+        check('수정 폼에 기존 사진 표시', page.evaluate('() => document.querySelectorAll("#editPhotoStrip .qphoto").length') == 1)
+        page.set_input_files('#fileEditPhotos', img_path)
+        page.wait_for_timeout(400)
+        check('수정 폼에서 사진 추가', page.evaluate('() => document.querySelectorAll("#editPhotoStrip .qphoto").length') == 2)
+        page.click('#editPhotoStrip .qphoto-x')
+        page.wait_for_timeout(200)
+        check('수정 폼에서 사진 삭제', page.evaluate('() => document.querySelectorAll("#editPhotoStrip .qphoto").length') == 1)
+        page.click('[data-act="save-fuel"]')
+        page.wait_for_timeout(400)
+        saved = page.evaluate(f'() => DB.getState().fuelLogs.find(f => f.id === "{photo_fuel_id}")')
+        check('수정 저장 후 사진 1장 유지', bool(saved) and len(saved.get('photos') or []) == 1,
+              len(saved.get('photos') or []) if saved else None)
+
+        # 정리: 테스트 기록 삭제 (이후 시나리오의 건수 검증을 위해 원복)
+        page.evaluate(f'() => {{ DB.removeFuel("{photo_fuel_id}"); APP.renderAll(); }}')
+        page.wait_for_timeout(200)
+        check('테스트 기록 정리', page.evaluate('() => DB.getState().fuelLogs.length') == fuel_before)
+        check('목록에서 사진 썸네일 사라짐', page.evaluate('() => document.querySelectorAll("#fuelList .qphoto img").length') == 0)
+
         print('\n[4] 메모 파서 + 주유 등록 + 연비 자동계산', flush=True)
         before = page.evaluate('() => DB.getState().fuelLogs.length')
         page.click('[data-act="quick"]')

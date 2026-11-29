@@ -326,6 +326,48 @@ def main():
         check('테스트 기록 원복', page.evaluate('() => DB.getState().fuelLogs.length') == fuel_before)
         page.click('#agentClose')
 
+        print('\n[8-3] AI 비서 — 로컬 우선 캐스케이드 · 패턴 학습', flush=True)
+        # 오프라인/키 없음에서도 로컬 엔진이 앱을 조작해야 한다.
+        ctx.set_offline(True)
+        page.click('#agentFab')
+        page.wait_for_selector('#agentWrap:not([hidden])')
+        page.fill('#agentInput', '정비 탭 열어줘')
+        page.click('#agentForm button[type="submit"]')
+        page.wait_for_timeout(400)
+        check('오프라인 로컬 엔진 탭 이동', page.evaluate('() => APP.S.tab') == 'maint')
+        check('로컬 응답 소스 표시(✨ Gemini 배지 없음)',
+              page.evaluate('() => !document.querySelector("#agentLog").textContent.includes("✨ Gemini")'))
+        page.click('#agentFab')
+        page.fill('#agentInput', '엔진오일 갈았는데 9만5천원 나왔어')
+        page.click('#agentForm button[type="submit"]')
+        page.wait_for_selector('#agentLog .acard')
+        maint_txt = page.inner_text('#agentLog')
+        check('복합 금액(9만5천원) 파싱 = 95,000', '95,000' in maint_txt, maint_txt[:160].replace('\n', ' '))
+        check('오프라인 로컬 기록 카드(정비)', '정비 기록 등록' in maint_txt)
+        maint_before = page.evaluate('() => DB.getState().maintLogs.length')
+        page.click('[data-act="agent-ok"]')
+        page.wait_for_timeout(400)
+        check('오프라인 정비 기록 저장', page.evaluate('() => DB.getState().maintLogs.length') == maint_before + 1)
+        page.evaluate('() => { const l = DB.getState().maintLogs; DB.removeMaint(l[l.length-1].id); APP.renderAll(); }')
+        ctx.set_offline(False)
+
+        # 패턴 학습 저장/삭제 API 검증 (콘솔에서 직접 호출)
+        pat_ok = page.evaluate('''() => {
+            const ctxv = { vehicles: DB.vehicles(), vehicleId: 'ray', today: '2026-11-29' };
+            AGENT.learnPattern('기름 장부로 움직여줘', { actions: [{ do: 'navigate', tab: 'maint' }] });
+            const c1 = AGENT.patternCount() === 1;
+            AGENT.clearPatterns();
+            return c1 && AGENT.patternCount() === 0;
+        }''')
+        check('패턴 학습/삭제 API', pat_ok)
+
+        # 설정 화면에 AI 비서(로컬 우선) 표시
+        page.evaluate('() => { APP.S.tab="settings"; APP.renderAll(); }')
+        page.wait_for_timeout(300)
+        set_txt = page.inner_text('#keyState')
+        check('설정: AI 비서 모드 안내', ('AI 비서' in set_txt) and ('로컬' in set_txt), set_txt[:160].replace('\n', ' '))
+        page.click('#agentClose') if page.is_visible('#agentClose') else None
+
         print('\n[9] 엑셀(.xlsx) 생성·다운로드·파싱', flush=True)
         page.evaluate('() => { APP.S.tab="settings"; APP.renderAll(); }')
         page.wait_for_timeout(300)

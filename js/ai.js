@@ -622,18 +622,26 @@
     return { text: text.trim() || 'Gemini가 빈 답변을 보냈습니다.', refs: MAN().search(question, { vehicleId }).slice(0, 2).map(r => r.item.id) };
   }
 
-  async function geminiOCR(dataUrl) {
+  async function geminiOCR(dataUrls) {
     const key = geminiKey();
     if (!key) throw new Error('no-key');
-    const m = String(dataUrl).match(/^data:([^;]+);base64,(.*)$/);
-    if (!m) throw new Error('이미지 형식을 읽지 못했습니다');
-    const prompt = '이 이미지는 주유 영수증 또는 자동차 정비 영수증이다. 아래 JSON만 출력해라. 값이 없으면 null.\n' +
+    const urls = (Array.isArray(dataUrls) ? dataUrls : [dataUrls]).filter(Boolean);
+    if (!urls.length) throw new Error('사진이 없습니다');
+    const imgParts = urls.map(u => {
+      const m = String(u).match(/^data:([^;]+);base64,(.*)$/);
+      if (!m) throw new Error('이미지 형식을 읽지 못했습니다');
+      return { inline_data: { mime_type: m[1], data: m[2] } };
+    });
+    const prompt = (urls.length > 1
+      ? '이 ' + urls.length + '장의 이미지는 한 건의 주유 영수증 또는 자동차 정비 영수증을 나눠 찍은 것일 수 있다. 모두 참고해 항목을 하나로 합쳐라. '
+      : '이 이미지는 주유 영수증 또는 자동차 정비 영수증이다. ') +
+      '아래 JSON만 출력해라. 값이 없으면 null.\n' +
       '{"type":"fuel|maint","date":"YYYY-MM-DD","station":"주유소/정비소","amount":숫자,"unitPrice":숫자,"liters":숫자,"odometer":숫자,"item":"정비항목","parts":숫자,"labor":숫자}\n숫자는 콤마·원 없는 정수로. 날짜는 영수증에 적힌 그대로.';
     const res = await fetch('https://generativelanguage.googleapis.com/v1beta/models/' + encodeURIComponent(geminiModel()) + ':generateContent?key=' + encodeURIComponent(key), {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
-        contents: [{ parts: [{ text: prompt }, { inline_data: { mime_type: m[1], data: m[2] } }] }],
+        contents: [{ parts: [{ text: prompt }].concat(imgParts) }],
         generationConfig: { temperature: 0, maxOutputTokens: 400, responseMimeType: 'application/json' }
       })
     });

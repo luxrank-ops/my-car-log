@@ -5,7 +5,8 @@
   const $ = C.$, $$ = C.$$;
   const esc = C.esc, num = C.num, won = C.won, r1 = C.round1, fmtDate = C.fmtDate, fmtShort = C.fmtDateShort;
 
-  const S = { tab: 'home', vid: null, catVeh: 'all', cat: '전체', query: '', chat: [], sw: 'none', installPrompt: null, editing: null };
+  const S = { tab: 'home', vid: null, catVeh: 'all', cat: '전체', query: '', chat: [], sw: 'none', installPrompt: null, editing: null, quickPhotos: [], editPhotos: [], zoomPhotos: [] };
+  const MAX_PHOTOS = 4;
   let deferredPrompt = null;
 
   /* ================= 부트 ================= */
@@ -56,6 +57,10 @@
     $('#btnQuickTop').addEventListener('click', () => openQuickInput());
     window.addEventListener('beforeinstallprompt', e => { e.preventDefault(); deferredPrompt = e; S.installPrompt = true; });
     window.addEventListener('online', () => showToast('온라인 · 오프라인 기록도 그대로입니다', 'ok'));
+    const pv = $('#photoViewClose');
+    if (pv) pv.addEventListener('click', closePhotoViewer);
+    const pvs = $('#photoViewScroll');
+    if (pvs) pvs.addEventListener('scroll', updatePhotoCounter, { passive: true });
   }
 
   function onClick(e) {
@@ -86,8 +91,14 @@
       case 'fill-odo': fillOdometerSuggestion(); break;
       case 'qi-sample': fillQuickSample(); break;
       case 'qi-photo': $('#fileReceipt').click(); break;
+      case 'qi-photo-del': removeQuickPhoto(Number(t.dataset.idx)); break;
+      case 'qi-photo-view': openPhotoViewer(S.quickPhotos, Number(t.dataset.idx)); break;
       case 'qi-analyze': analyzeQuick(); break;
       case 'qi-save': saveQuickDraft(); break;
+      case 'ep-add': { const fi = $('#fileEditPhotos'); if (fi) fi.click(); break; }
+      case 'ep-del': removeEditPhoto(Number(t.dataset.idx)); break;
+      case 'ep-view': openPhotoViewer(S.editPhotos, Number(t.dataset.idx)); break;
+      case 'view-photo': viewRecordPhotos(t.dataset.kind, id, Number(t.dataset.idx || 0)); break;
       case 'filter-veh': S.catVeh = id; renderManual(); break;
       case 'filter-cat': S.cat = id; renderManual(); break;
       case 'manual-clear': $('#manualSearch').value = ''; S.query = ''; S.cat = '전체'; S.catVeh = 'all'; renderManual(); break;
@@ -250,7 +261,7 @@
         <div class="ric">⛽</div>
         <div class="rmain">
           <div class="rt"><div class="rname">${esc(r.station || '주유')}</div><div class="ramt">${won(r.amount)}</div></div>
-          <div class="rsub"><span>${fmtDate(r.date)}</span><span>${r.odometer ? num(r.odometer) + 'km' : '주행거리 미입력'}</span><span>${r.liters ? r1(r.liters) + 'L' : ''}</span></div>
+          <div class="rsub"><span>${fmtDate(r.date)}</span><span>${r.odometer ? num(r.odometer) + 'km' : '주행거리 미입력'}</span><span>${r.liters ? r1(r.liters) + 'L' : ''}</span>${r.photos && r.photos.length ? `<span>📷 ${r.photos.length}</span>` : ''}</div>
         </div>
       </div>`;
     }
@@ -258,7 +269,7 @@
       <div class="ric">🔧</div>
       <div class="rmain">
         <div class="rt"><div class="rname">${esc(r.item || '정비')}</div><div class="ramt">${r.total ? won(r.total) : ''}</div></div>
-        <div class="rsub"><span>${fmtDate(r.date)}</span><span>${esc(r.shop || '')}</span></div>
+        <div class="rsub"><span>${fmtDate(r.date)}</span><span>${esc(r.shop || '')}</span>${r.photos && r.photos.length ? `<span>📷 ${r.photos.length}</span>` : ''}</div>
       </div>
     </div>`;
   }
@@ -271,8 +282,8 @@
         <h2 style="font-size:13.5px">🤖 AI 빠른 입력</h2>
         <span class="pill b">오프라인 동작</span>
       </div>
-      <p class="tiny muted" style="margin:0 0 8px">카드 결제 문자나 메모를 붙여넣으면 날짜·주유소·금액·단가·수량·주행거리를 자동으로 뽑아냅니다.</p>
-      <button class="btn block primary" data-act="quick">문자·메모 붙여넣기</button>
+      <p class="tiny muted" style="margin:0 0 8px">카드 결제 문자·메모를 붙여넣거나 영수증 사진을 첨부하면 날짜·주유소·금액·단가·수량·주행거리를 자동으로 뽑아냅니다.</p>
+      <button class="btn block primary" data-act="quick">문자·사진으로 빠른 입력</button>
     </div>`;
   }
 
@@ -312,6 +323,7 @@
             ${ecoPill}
             ${r.intervalKm ? `<span>+${num(r.intervalKm)}km</span>` : ''}
           </div>
+          ${photoRowHTML(r, 'fuel')}
           <div class="rec-actions">
             <button class="mini" data-act="edit-fuel" data-id="${esc(r.id)}">수정</button>
             <button class="mini" data-act="del-fuel" data-id="${esc(r.id)}">삭제</button>
@@ -366,6 +378,7 @@
           </div>
           ${(m.parts || m.labor) ? `<div class="rsub"><span>부품 ${m.parts ? num(m.parts) : '-'}</span><span>공임 ${m.labor ? num(m.labor) : '-'}</span>${m.vat ? `<span>부가세 ${num(m.vat)}</span>` : ''}</div>` : ''}
           ${m.note ? `<div class="rsub"><span>${esc(m.note)}</span></div>` : ''}
+          ${photoRowHTML(m, 'maint')}
           <div class="rec-actions">
             <button class="mini" data-act="edit-maint" data-id="${esc(m.id)}">수정</button>
             <button class="mini" data-act="del-maint" data-id="${esc(m.id)}">삭제</button>
@@ -578,11 +591,16 @@
 
   function openFuelForm(rec) {
     const isEdit = !!(rec && rec.id);
+    S.editPhotos = (rec && rec.photos) ? rec.photos.slice() : [];
     openSheet(isEdit ? '주유 기록 수정' : '주유 기록 추가',
       `<div class="form-note">${esc(DB.vehicle(S.vid).name)} · ${esc(DB.vehicle(S.vid).plate)}</div>` +
-      fuelFields(rec || {}) + (isEdit ? '' : odometerSuggestionHTML()),
+      fuelFields(rec || {}) + (isEdit ? '' : odometerSuggestionHTML()) + photoManageHTML(),
       `<button class="btn ghost" data-close="1">취소</button><button class="btn primary" data-act="save-fuel">${isEdit ? '저장' : '등록'}</button>`,
-      () => { if (isEdit) S.editing = rec.id; else S.editing = null; });
+      () => {
+        if (isEdit) S.editing = rec.id; else S.editing = null;
+        renderPhotoStrip($('#editPhotoStrip'), S.editPhotos, 'ep-del', 'ep-view');
+        $('#fileEditPhotos').addEventListener('change', onEditPhotos);
+      });
   }
 
   function fillOdometerSuggestion() {
@@ -611,7 +629,8 @@
       unitPrice: $('#ff_unit').value ? Number($('#ff_unit').value) : null,
       liters: $('#ff_liters').value ? Number($('#ff_liters').value) : null,
       amount: $('#ff_amount').value ? Number($('#ff_amount').value) : null,
-      note: $('#ff_note').value.trim()
+      note: $('#ff_note').value.trim(),
+      photos: (S.editPhotos && S.editPhotos.length) ? S.editPhotos.slice() : null
     };
   }
 
@@ -654,13 +673,16 @@
   function openMaintForm(rec) {
     const isEdit = !!(rec && rec.id);
     const draft = rec || {};
+    S.editPhotos = (rec && rec.photos) ? rec.photos.slice() : [];
     openSheet(isEdit ? '정비 기록 수정' : '정비 기록 추가',
-      `<div class="form-note">${esc(DB.vehicle(S.vid).name)} · ${esc(DB.vehicle(S.vid).plate)}</div>` + maintFields(draft),
+      `<div class="form-note">${esc(DB.vehicle(S.vid).name)} · ${esc(DB.vehicle(S.vid).plate)}</div>` + maintFields(draft) + photoManageHTML(),
       `<button class="btn ghost" data-close="1">취소</button><button class="btn primary" data-act="save-maint">${isEdit ? '저장' : '등록'}</button>`,
       () => {
         S.editing = isEdit ? rec.id : null;
         if (draft.itemKey) $('#mf_itemKey').value = draft.itemKey;
         if (draft.itemKey && !draft.item) $('#mf_item').value = (SEED.CONSUMABLES[draft.itemKey] || {}).label || '';
+        renderPhotoStrip($('#editPhotoStrip'), S.editPhotos, 'ep-del', 'ep-view');
+        $('#fileEditPhotos').addEventListener('change', onEditPhotos);
       });
   }
 
@@ -690,7 +712,8 @@
       total: $('#mf_total').value ? Number($('#mf_total').value) : null,
       warrantyUntil: $('#mf_warranty').value || null,
       nextKm: $('#mf_nextkm').value ? Number($('#mf_nextkm').value) : null,
-      note: $('#mf_note').value.trim()
+      note: $('#mf_note').value.trim(),
+      photos: (S.editPhotos && S.editPhotos.length) ? S.editPhotos.slice() : null
     };
   }
 
@@ -785,20 +808,25 @@
 
   function openQuickInput(prefill) {
     S.editing = null;
+    S.quickPhotos = [];
+    S.editPhotos = [];
+    const hasKey = !!AI.geminiKey();
     openSheet('🤖 AI 빠른 입력', `
-      <p class="tiny muted" style="margin-top:0">카드 결제 문자, 메모, 정비 영수증 내용을 그대로 붙여넣으세요. 이 폰 안에서 바로 분석합니다.</p>
+      <p class="tiny muted" style="margin-top:0">카드 결제 문자, 메모를 붙여넣거나 영수증 사진을 첨부하세요. 이 폰 안에서 바로 분석합니다.${hasKey ? '' : ' 사진 자동 읽기는 설정에서 Gemini 키를 넣으면 켜집니다.'}</p>
       <textarea id="qiText" placeholder="예) [삼성카드] 60,000원 승인 송산주유소 11/19&#10;예) 11/19 1816원 6만원 141545km&#10;예) 10/26 브레이크 패드 교환 53350원 오토큐">${esc(prefill || '')}</textarea>
       <div class="chips" style="margin-top:8px">
         <button class="chip" data-act="qi-sample">예시 넣기</button>
-        <button class="chip" data-act="qi-photo">📷 영수증 사진${AI.geminiKey() ? '' : ' (Gemini 키 필요)'}</button>
+        <button class="chip" data-act="qi-photo">📷 사진 첨부</button>
       </div>
-      <input type="file" id="fileReceipt" accept="image/*" capture="environment" hidden>
+      <div class="qphoto-strip" id="qiPhotoStrip" hidden></div>
+      <div class="form-note" id="qiPhotoNote" hidden></div>
+      <input type="file" id="fileReceipt" accept="image/*" multiple hidden>
       <div class="btn-row">
         <button class="btn primary" data-act="qi-analyze">AI 분석</button>
       </div>
       <div id="qiResult"></div>
     `, `<button class="btn ghost" data-close="1">닫기</button>`, () => {
-      $('#fileReceipt').addEventListener('change', onReceiptFile);
+      $('#fileReceipt').addEventListener('change', onQuickPhotos);
     });
   }
 
@@ -810,7 +838,13 @@
 
   function analyzeQuick() {
     const txt = $('#qiText').value.trim();
-    if (!txt) { showToast('내용을 붙여넣어 주세요', 'err'); return; }
+    if (!txt) {
+      if (S.quickPhotos.length && AI.geminiKey()) { runQuickOCR(); return; }
+      showToast(S.quickPhotos.length
+        ? '사진 자동 읽기에는 Gemini 키가 필요합니다 · 내용을 직접 적으면 사진과 함께 등록됩니다'
+        : '내용을 붙여넣거나 사진을 첨부해 주세요', 'err');
+      return;
+    }
     const p = window.PARSER.parse(txt, { vehicles: DB.vehicles(), today: C.todayISO() });
     if (!p.ok) { $('#qiResult').innerHTML = '<div class="form-note">금액을 찾지 못했습니다. 금액을 포함해 다시 시도해 주세요.</div>'; return; }
     S.quickDraft = p;
@@ -820,6 +854,7 @@
     const head = `<div class="form-note" style="border-style:solid;background:#f3f7ff">
       🤖 <b>${p.type === 'fuel' ? '주유' : '정비'}</b> 기록으로 읽었습니다 ${conf}<br>
       차량: <b>${esc(v.name)} ${esc(v.plate)}</b>${p.vehicleBy ? ' (번호판·차명에서 찾음)' : ' (현재 선택 차량)'}<br>
+      ${S.quickPhotos.length ? '첨부 사진 <b>' + S.quickPhotos.length + '장</b> — 기록에 함께 저장됩니다.<br>' : ''}
       ${p.missing && p.missing.length ? '비어 있는 항목: <b>' + p.missing.join(', ') + '</b> — 아래에서 채워 주세요.<br>' : ''}
       ${p.notes && p.notes.length ? p.notes.map(n => '· ' + esc(n)).join('<br>') : ''}
     </div>`;
@@ -849,32 +884,87 @@
     if (p.type === 'fuel') {
       const r = readFuelForm();
       r.vehicleId = p.vehicleId || S.vid;
+      r.photos = S.quickPhotos.length ? S.quickPhotos.slice() : null;
       if (!r.amount) { showToast('금액을 확인해 주세요', 'err'); return; }
       if (!r.liters && r.unitPrice) r.liters = Math.round((r.amount / r.unitPrice) * 1000) / 1000;
       if (!r.unitPrice && r.liters) r.unitPrice = Math.round(r.amount / r.liters);
       DB.addFuel(r);
-      showToast('주유 등록 · ' + won(r.amount) + (r.liters ? ' / ' + r1(r.liters) + 'L' : ''), 'ok');
+      showToast('주유 등록 · ' + won(r.amount) + (r.liters ? ' / ' + r1(r.liters) + 'L' : '') + (r.photos ? ' / 📷' + r.photos.length : ''), 'ok');
     } else {
       const r = readMaintForm();
       r.vehicleId = p.vehicleId || S.vid;
+      r.photos = S.quickPhotos.length ? S.quickPhotos.slice() : null;
       DB.addMaint(r);
-      showToast('정비 등록 · ' + (r.total ? won(r.total) : r.item), 'ok');
+      showToast('정비 등록 · ' + (r.total ? won(r.total) : r.item) + (r.photos ? ' / 📷' + r.photos.length : ''), 'ok');
     }
     S.quickDraft = null;
+    S.quickPhotos = [];
     closeSheet();
     S.vid = p.vehicleId || S.vid;
     DB.setSetting('activeVehicle', S.vid);
     renderAll();
   }
 
-  async function onReceiptFile(e) {
-    const file = e.target.files && e.target.files[0];
-    if (!file) return;
-    if (!AI.geminiKey()) { showToast('설정에서 Gemini API 키를 먼저 넣으면 사진을 읽을 수 있습니다', 'err'); return; }
-    $('#qiResult').innerHTML = '<div class="form-note">📷 영수증을 읽는 중…</div>';
+  /* ---------- 사진 첨부 ---------- */
+  function renderPhotoStrip(el, photos, delAct, viewAct) {
+    if (!el) return;
+    el.hidden = !(photos && photos.length);
+    el.innerHTML = (photos || []).map((p, i) => `
+      <div class="qphoto">
+        <img src="${p}" alt="첨부 사진 ${i + 1}" data-act="${viewAct}" data-idx="${i}">
+        <button type="button" class="qphoto-x" data-act="${delAct}" data-idx="${i}" aria-label="사진 삭제">✕</button>
+      </div>`).join('');
+  }
+
+  function updateQuickPhotoUI() {
+    renderPhotoStrip($('#qiPhotoStrip'), S.quickPhotos, 'qi-photo-del', 'qi-photo-view');
+    const note = $('#qiPhotoNote');
+    if (note) {
+      if (S.quickPhotos.length) {
+        note.hidden = false;
+        note.innerHTML = AI.geminiKey()
+          ? '📷 사진 <b>' + S.quickPhotos.length + '/' + MAX_PHOTOS + '장</b> 첨부됨 · 등록하면 기록에 함께 저장됩니다.'
+          : '📷 사진 <b>' + S.quickPhotos.length + '/' + MAX_PHOTOS + '장</b> 첨부됨 · 기록에 함께 저장됩니다. 자동으로 읽으려면 설정에서 Gemini 키를 넣어 주세요.';
+      } else {
+        note.hidden = true;
+        note.innerHTML = '';
+      }
+    }
+  }
+
+  function removeQuickPhoto(i) {
+    if (i >= 0 && i < S.quickPhotos.length) S.quickPhotos.splice(i, 1);
+    updateQuickPhotoUI();
+  }
+
+  async function onQuickPhotos(e) {
+    const files = Array.from(e.target.files || []);
+    e.target.value = ''; // 같은 사진을 다시 고를 수 있게 초기화
+    if (!files.length) return;
+    const room = MAX_PHOTOS - S.quickPhotos.length;
+    if (room <= 0) { showToast('사진은 기록당 ' + MAX_PHOTOS + '장까지 첨부할 수 있습니다', 'err'); return; }
+    if (files.length > room) showToast('최대 ' + MAX_PHOTOS + '장까지라 ' + room + '장만 추가했습니다');
     try {
-      const dataUrl = await fileToDataUrl(file, 1400);
-      const j = await AI.geminiOCR(dataUrl);
+      for (const f of files.slice(0, room)) {
+        S.quickPhotos.push(await fileToDataUrl(f, 1280, 0.8));
+        updateQuickPhotoUI();
+      }
+    } catch (err) {
+      showToast(err.message, 'err');
+    }
+    if (!S.quickPhotos.length) return;
+    if (AI.geminiKey()) {
+      runQuickOCR();
+    } else {
+      showToast('사진 ' + S.quickPhotos.length + '장을 첨부했습니다 · 내용을 적고 AI 분석을 눌러 주세요', 'ok');
+    }
+  }
+
+  async function runQuickOCR() {
+    if (!S.quickPhotos.length) return;
+    $('#qiResult').innerHTML = '<div class="form-note">📷 영수증 사진 ' + S.quickPhotos.length + '장을 읽는 중…</div>';
+    try {
+      const j = await AI.geminiOCR(S.quickPhotos);
       const parts = [];
       if (j.date) parts.push(j.date);
       if (j.station) parts.push(j.station);
@@ -883,27 +973,98 @@
       if (j.liters) parts.push(String(j.liters) + 'L');
       if (j.odometer) parts.push(String(j.odometer) + 'km');
       if (j.item) parts.push(j.item);
+      if (!parts.length) {
+        $('#qiResult').innerHTML = '<div class="form-note">사진에서 날짜·금액을 찾지 못했습니다. 내용을 직접 적어 주세요 — 사진은 그대로 첨부됩니다.</div>';
+        return;
+      }
       $('#qiText').value = parts.join(' ');
-      showToast('영수증에서 ' + parts.length + '개 항목을 읽었습니다', 'ok');
+      showToast('사진에서 ' + parts.length + '개 항목을 읽었습니다', 'ok');
       analyzeQuick();
     } catch (err) {
-      $('#qiResult').innerHTML = '<div class="form-note">사진 분석 실패: ' + esc(err.message) + '</div>';
+      $('#qiResult').innerHTML = '<div class="form-note">사진 분석 실패: ' + esc(err.message) + '<br>사진은 첨부된 상태이니 내용을 직접 적어 등록할 수 있습니다.</div>';
     }
   }
 
-  function fileToDataUrl(file, maxW) {
+  function photoRowHTML(r, kind) {
+    if (!r.photos || !r.photos.length) return '';
+    return `<div class="qphoto-strip">${r.photos.map((p, i) => `
+      <div class="qphoto sm"><img src="${p}" alt="첨부 사진 ${i + 1}" data-act="view-photo" data-kind="${kind}" data-id="${esc(r.id)}" data-idx="${i}" loading="lazy"></div>`).join('')}</div>`;
+  }
+
+  function viewRecordPhotos(kind, id, idx) {
+    const list = kind === 'maint' ? DB.getState().maintLogs : DB.getState().fuelLogs;
+    const rec = list.find(x => x.id === id);
+    if (rec && rec.photos && rec.photos.length) openPhotoViewer(rec.photos, idx || 0);
+  }
+
+  function openPhotoViewer(photos, idx) {
+    if (!photos || !photos.length) return;
+    S.zoomPhotos = photos;
+    $('#photoViewScroll').innerHTML = photos.map((p, i) => `<img src="${p}" alt="첨부 사진 ${i + 1}">`).join('');
+    $('#photoView').hidden = false;
+    document.body.style.overflow = 'hidden';
+    const sc = $('#photoViewScroll');
+    requestAnimationFrame(() => {
+      sc.scrollLeft = sc.clientWidth * (idx || 0);
+      updatePhotoCounter();
+    });
+  }
+  function updatePhotoCounter() {
+    const sc = $('#photoViewScroll');
+    if (!sc || $('#photoView').hidden) return;
+    const i = sc.clientWidth ? Math.round(sc.scrollLeft / sc.clientWidth) : 0;
+    $('#photoViewCount').textContent = (Math.max(0, Math.min(i, S.zoomPhotos.length - 1)) + 1) + ' / ' + S.zoomPhotos.length;
+  }
+  function closePhotoViewer() {
+    $('#photoView').hidden = true;
+    S.zoomPhotos = [];
+    if ($('#sheet').hidden) document.body.style.overflow = '';
+  }
+
+  function photoManageHTML() {
+    return `<div class="form-note" style="border-style:solid">📷 첨부 사진 (최대 ${MAX_PHOTOS}장) — 영수증·부품 사진을 기록과 함께 보관합니다.
+      <div class="qphoto-strip" id="editPhotoStrip" hidden></div>
+      <button type="button" class="mini" data-act="ep-add" style="margin-top:7px">＋ 사진 추가</button>
+      <input type="file" id="fileEditPhotos" accept="image/*" multiple hidden>
+    </div>`;
+  }
+
+  function removeEditPhoto(i) {
+    if (i >= 0 && i < S.editPhotos.length) S.editPhotos.splice(i, 1);
+    renderPhotoStrip($('#editPhotoStrip'), S.editPhotos, 'ep-del', 'ep-view');
+  }
+
+  async function onEditPhotos(e) {
+    const files = Array.from(e.target.files || []);
+    e.target.value = '';
+    if (!files.length) return;
+    const room = MAX_PHOTOS - S.editPhotos.length;
+    if (room <= 0) { showToast('사진은 기록당 ' + MAX_PHOTOS + '장까지 첨부할 수 있습니다', 'err'); return; }
+    if (files.length > room) showToast('최대 ' + MAX_PHOTOS + '장까지라 ' + room + '장만 추가했습니다');
+    try {
+      for (const f of files.slice(0, room)) {
+        S.editPhotos.push(await fileToDataUrl(f, 1280, 0.8));
+      }
+      renderPhotoStrip($('#editPhotoStrip'), S.editPhotos, 'ep-del', 'ep-view');
+      showToast('사진을 첨부했습니다', 'ok');
+    } catch (err) {
+      showToast(err.message, 'err');
+    }
+  }
+
+  function fileToDataUrl(file, maxW, quality) {
     return new Promise((resolve, reject) => {
       const img = new Image();
       const reader = new FileReader();
       reader.onload = () => { img.src = reader.result; };
       reader.onerror = () => reject(new Error('파일을 읽지 못했습니다'));
       img.onload = () => {
-        const scale = Math.min(1, (maxW || 1400) / img.width);
+        const scale = Math.min(1, (maxW || 1280) / img.width);
         const cv = document.createElement('canvas');
-        cv.width = Math.round(img.width * scale);
-        cv.height = Math.round(img.height * scale);
+        cv.width = Math.max(1, Math.round(img.width * scale));
+        cv.height = Math.max(1, Math.round(img.height * scale));
         cv.getContext('2d').drawImage(img, 0, 0, cv.width, cv.height);
-        resolve(cv.toDataURL('image/jpeg', 0.85));
+        resolve(cv.toDataURL('image/jpeg', quality || 0.85));
       };
       img.onerror = () => reject(new Error('이미지를 열지 못했습니다'));
       reader.readAsDataURL(file);

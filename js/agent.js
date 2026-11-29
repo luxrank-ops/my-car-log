@@ -62,6 +62,7 @@
         if ((a.vehicle || a.vehicleId) && !v) return null;
         out.vehicleId = v ? v.id : ctx.vehicleId;
         out.date = normDate(a.date);
+        out.fillType = global.BOOK.fillType(a.fillType); out.odometerEstimated = !!a.odometerEstimated;
         out.station = String(a.station || '').trim();
         out.amount = num(a.amount);
         out.unitPrice = num(a.unitPrice);
@@ -155,7 +156,7 @@
     if (p.type === 'fuel') {
       return {
         say: '주유 기록으로 이해했습니다. 아래 내용이 맞으면 등록합니다.',
-        actions: [{ do: 'add_fuel', vehicleId: p.vehicleId, date: p.date, station: p.station, amount: p.amount, unitPrice: p.unitPrice, liters: p.liters, odometer: p.odometer }],
+        actions: [{ do: 'add_fuel', vehicleId: p.vehicleId, date: p.date, station: p.station, fillType: p.fillType, odometerEstimated: p.odometerGuess, amount: p.amount, unitPrice: p.unitPrice, liters: p.liters, odometer: p.odometer }],
         source: 'local', confident: true
       };
     }
@@ -167,17 +168,33 @@
   }
 
   function fromAnswer(a) {
-    return { say: a.text, refs: a.refs, docRefs: a.docRefs, focus: a.focus, vehicleId: a.vehicleId,
+    return { say: a.text, refs: a.refs, docRefs: a.docRefs, focus: a.focus, vehicleId: a.vehicleId, bookLink: a.bookLink,
       actions: [], source: 'local', confident: !!a.intent };
   }
 
   // 두 채팅창의 완료 처리는 같은 경로를 사용한다. 모델 출력이나 업로드한 본문은 이 함수에 넣지 않는다.
   async function manageReminder(text, ctx) {
+    const f = ctx.focus, C = global.CORE;
+    if (f && f.paymentId && f.chatVehicle === ctx.vehicleId) {
+      const v = C.vehicleScope(text, ctx.vehicles, null);
+      if (v && /^(?:(?:차량)?(?:에|으로|로)?(?:넣어줘|넣어주세요|배정해줘|기록해줘|해줘|요)?)$/.test(C.withoutVehicle(text, v).replace(/\s/g, ''))) {
+        const e = await global.DB.assignPayment(f.vehicleId, f.paymentId, v.id);
+        return { say: v.name + (e.amount ? ' 지출에 ' + C.won(e.amount) + '을 한 번 반영했습니다.' : '에 배정했습니다. 금액을 입력하면 정산합니다.'), changed: true,
+          vehicleId: f.vehicleId, actions: [], source: 'local', bookLink: { type: 'expense', vid: f.vehicleId, id: e.id } };
+      }
+    }
+    const book = global.BOOK.answer(text, ctx.vehicleId);
+    if (book) return fromAnswer(book);
     const p = global.TASKS.plan(text, ctx.vehicleId, ctx.focus);
+    if (!p && global.BOOK.nonFuel(text) && !questionWords.test(text) && /[\d,]+(?:만|천)?원|기록|등록/.test(text)) {
+      const v = C.vehicleScope(text, ctx.vehicles, ctx.vehicleId);
+      return { say: v ? '주유가 아닌 납부·기타 비용으로 보입니다. 기존 납부 일정이 있으면 홈에서 완료하고, 별도 지출만 월 정산에서 추가하세요. 아직 기록하지 않았습니다.' : '비용 차량을 하나 지정해 주세요.',
+        actions: [], source: 'local', confident: true, bookLink: v ? { type: 'month', vid: v.id } : null };
+    }
     if (!p) return null;
     if (!p.completeId) return fromAnswer(global.AI.answer(text, ctx.vehicleId, ctx.focus));
     const r = await global.TASKS.apply(p);
-    return { say: r.text, focus: r.focus, vehicleId: r.vehicleId, changed: r.changed, actions: [], source: 'local', confident: true };
+    return { say: r.text, focus: { ...r.focus, chatVehicle: ctx.vehicleId }, bookLink: r.bookLink, vehicleId: r.vehicleId, changed: r.changed, actions: [], source: 'local', confident: true };
   }
 
   const questionWords = /[?？]|어때|알려|얼마|뭐야|언제|몇|보여|열어|남았|있어|있나|인가|나는데|어쩌지|어떻게|궁금|왜|뭔가|뭐가|뭘|어떤|차이|인지|일까|까요|나요|갈까|할까|때문|어디|찾아|검색/;
@@ -231,7 +248,7 @@
 
     // 2) 내보내기
     if (/엑셀|엑셀파일/.test(t) && /(내보내|만들어|다운|저장|뽑아)/.test(t)) {
-      return { say: '엑셀 파일을 만듭니다. (전체요약·주유기록·정비기록·차량정보 4개 시트)', actions: [{ do: 'export_xlsx' }], source: 'local', confident: true };
+      return { say: '엑셀 파일을 만듭니다. (전체요약·주유기록·정비기록·차량정보·납부/기타지출 5개 시트)', actions: [{ do: 'export_xlsx' }], source: 'local', confident: true };
     }
     if (/백업/.test(t) && /(내보내|저장|만들어|다운)/.test(t)) {
       return { say: 'JSON 백업 파일을 만듭니다.', actions: [{ do: 'export_json' }], source: 'local', confident: true };
@@ -328,7 +345,7 @@
     const parsed = AI.extractJson(txt);
     return {
       say: String(parsed.say || '').trim(),
-      actions: normActions(parsed.actions, ctx),
+      actions: normActions(parsed.actions, ctx).map(a => a.do === 'add_fuel' ? { ...a, fillType: global.BOOK.parseFill(text) } : a),
       source: 'gemini'
     };
   }

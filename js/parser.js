@@ -266,7 +266,7 @@
       }
       const conf = missing.length === 0 ? 'high' : (missing.length <= 1 ? 'mid' : 'low');
       return {
-        ok: true, type: 'fuel', raw, original: raw,
+        ok: true, type: 'fuel', raw, original: raw, fillType: global.BOOK.parseFill(raw),
         date: dateInfo.iso, dateMatched: dateInfo.matched,
         vehicleId: veh.vehicleId, vehicleBy: veh.by,
         station: st.station, stationConfidence: st.confidence,
@@ -279,7 +279,7 @@
     // 알 수 없음 → 숫자만 있으면 주유 초안으로 제안
     const st = findStation(text);
     return {
-      ok: !!nums.amount, type: 'fuel', raw, original: raw,
+      ok: !!nums.amount, type: 'fuel', raw, original: raw, fillType: global.BOOK.parseFill(raw),
       date: dateInfo.iso, dateMatched: dateInfo.matched,
       vehicleId: veh.vehicleId, vehicleBy: veh.by,
       station: st.station, stationConfidence: st.confidence,

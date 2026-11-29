@@ -41,7 +41,7 @@
     XLSX.utils.book_append_sheet(wb, ws1, '전체요약');
 
     /* 2) 주유기록 */
-    const fh = ['날짜', '차량', '주행거리(km)', '주유소', '수량(L)', '단가(원/L)', '금액(원)', '구간 주행(km)', '구간 연비(km/L)', '1km 연료비(원)', '비고'];
+    const fh = ['날짜', '차량', '주행거리(km)', '주유소', '수량(L)', '단가(원/L)', '금액(원)', '구간 주행(km)', '구간 연비(km/L)', '1km 연료비(원)', '비고', '채움 상태', '구간 보충량(L)'];
     const fr = [fh];
     const allFuel = [];
     vehicles.forEach(v => {
@@ -55,15 +55,15 @@
         r.intervalKm != null ? Math.round(r.intervalKm) : '',
         r.eco != null ? C.round2(r.eco) : '',
         r.costPerKm != null ? Math.round(r.costPerKm) : '',
-        [r.estimated ? '수량 추정' : '', r.note || ''].filter(Boolean).join(' · ')
+        [r.estimated ? '수량 추정' : '', r.odometerEstimated ? '주행거리 추정' : '', r.note || ''].filter(Boolean).join(' · '), global.BOOK.fills[r.fillType], r.intervalLiters != null ? C.round2(r.intervalLiters) : ''
       ]);
     });
-    const ws2 = sheetFromAoa(fr, [12, 16, 13, 20, 10, 12, 12, 13, 14, 13, 30]);
+    const ws2 = sheetFromAoa(fr, [12, 16, 13, 20, 10, 12, 12, 13, 14, 13, 30, 11, 15]);
     ws2['!autofilter'] = { ref: XLSX.utils.encode_range({ s: { r: 0, c: 0 }, e: { r: fr.length - 1, c: fh.length - 1 } }) };
     XLSX.utils.book_append_sheet(wb, ws2, '주유기록');
 
     /* 3) 정비기록 */
-    const mh = ['날짜', '차량', '정비 항목', '주행거리(km)', '정비소', '부품비(원)', '공임(원)', '부가세(원)', '합계(원)', '무상보증 만료', '다음 교체(km)', '다음 교체(날짜)', '영수증/메모'];
+    const mh = ['날짜', '차량', '정비 항목', '주행거리(km)', '정비소', '부품비(원)', '공임(원)', '부가세(원)', '합계(원)', '무상보증 만료', '다음 교체(km)', '다음 교체(날짜)', '영수증/메모', '부품명·품번', '실부담금(원)'];
     const mr = [mh];
     const allM = [];
     vehicles.forEach(v => db.maintLogs(v.id).forEach(m => allM.push({ v, m })));
@@ -73,7 +73,7 @@
         m.date, v.plate + ' ' + v.name, m.item || '', m.odometer != null ? m.odometer : '', m.shop || '',
         m.parts != null ? m.parts : '', m.labor != null ? m.labor : '', m.vat != null ? m.vat : '',
         m.total != null ? m.total : '', m.warrantyUntil || '', m.nextKm || '', m.nextDate || '',
-        [m.invoice ? '일련번호 ' + m.invoice : '', m.note || ''].filter(Boolean).join(' · ')
+        [m.invoice ? '일련번호 ' + m.invoice : '', m.note || ''].filter(Boolean).join(' · '), m.partName || '', m.outOfPocket ?? ''
       ]);
     });
     const ws3 = sheetFromAoa(mr, [12, 16, 34, 13, 28, 12, 12, 11, 12, 13, 13, 13, 34]);
@@ -114,6 +114,15 @@
     const ws4 = sheetFromAoa(cr, [18, 30, 30, 30, 30]);
     XLSX.utils.book_append_sheet(wb, ws4, '차량정보');
 
+    // 별도 지출 행에 주유·정비나 증권 보험료를 복사하지 않는다.
+    const extra = [['납부·지출일', '비용 차량', '분류', '이름', '금액(원)', '정산 상태', '연결 일정', '영수증 자료']];
+    db.expenses().forEach(e => {
+      const r = e.reminderId && db.reminders(e.sourceVehicleId).find(r => r.id === e.reminderId);
+      const doc = db.documents(db.evidenceOwner(e)).find(d => d.id === e.documentId);
+      extra.push([e.date, e.vehicleId ? db.vehicle(e.vehicleId).name : '미배정', global.BOOK.categories[e.category], e.title, e.amount ?? '',
+        global.BOOK.completeExpense(e) ? '반영' : '확인 대기', r ? r.title : '', doc ? doc.title : '']);
+    });
+    XLSX.utils.book_append_sheet(wb, sheetFromAoa(extra, [14, 15, 10, 30, 13, 14, 30, 30]), '납부·기타지출');
     return wb;
   }
 

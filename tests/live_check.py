@@ -49,11 +49,11 @@ def main():
         tot = pg.evaluate('() => AI.fuelStats("ray").totalAmount')
         check('누적 주유비 471,192', tot == 471192, tot)
         eco = pg.evaluate('() => AI.fuelStats("ray").avgEco')
-        check('평균 연비 12.39', eco and abs(eco - 12.39) < 0.02, round(eco, 3))
+        check('채움 상태 미확인 — 실연비 없음', eco is None, eco)
         pg.screenshot(path=os.path.join(SHOTS, 'live_home.png'))
 
         print('[L2] AI 빠른 입력 파서', flush=True)
-        pg.click('[data-act="quick"]')
+        pg.locator('[data-act="quick"]:visible').first.click()
         pg.wait_for_selector('#qiText')
         pg.fill('#qiText', '[삼성카드] 60,000원 승인 송산주유소 11/19 일시불')
         pg.click('[data-act="qi-analyze"]')
@@ -105,7 +105,7 @@ def main():
         check('파일명', d.suggested_filename.startswith('차계부_'), d.suggested_filename)
         import openpyxl
         wb = openpyxl.load_workbook(out)
-        check('4시트', wb.sheetnames == ['전체요약', '주유기록', '정비기록', '차량정보'], wb.sheetnames)
+        check('5시트', wb.sheetnames == ['전체요약', '주유기록', '정비기록', '차량정보', '납부·기타지출'], wb.sheetnames)
         check('주유 8행', wb['주유기록'].max_row - 1 == 8, wb['주유기록'].max_row - 1)
         check('정비 5행', wb['정비기록'].max_row - 1 >= 5, wb['정비기록'].max_row - 1)
         pages = pg.evaluate('() => document.documentElement.scrollWidth - window.innerWidth')

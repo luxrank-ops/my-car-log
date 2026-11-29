@@ -12,14 +12,24 @@
     trans_fluid:  { label: '미션오일', icon: '⚙️', order: 7 },
     spark_plug:   { label: '점화플러그', icon: '⚡', order: 8 },
     diff_fluid:   { label: '4WD 디퍼렌셜 오일', icon: '🧭', order: 9 },
-    tire:         { label: '타이어·위치교환', icon: '🛞', order: 10 },
+    tire:         { label: '타이어', icon: '🛞', order: 10 },
     battery:      { label: '배터리', icon: '🔋', order: 11 },
-    wiper:        { label: '와이퍼 블레이드', icon: '🌧️', order: 12 }
+    wiper:        { label: '와이퍼 블레이드', icon: '🌧️', order: 12 },
+    daily_check:  { label: '운행 전 일상 점검', icon: '🔎', order: 13 },
+    owner_check:  { label: '타이어 공기압·마모 / 워셔액', icon: '🔎', order: 14 },
+    drive_belt:   { label: '구동 벨트', icon: '⚙️', order: 15 },
+    ac_dryer:     { label: '에어컨 건조제', icon: '❄️', order: 16 },
+    transfer_case:{ label: '트랜스퍼 케이스 오일', icon: '🧭', order: 17 },
+    oil_level:    { label: '엔진오일 레벨', icon: '🛢️', order: 18 },
+    evap:         { label: '증발가스 제어 시스템', icon: '🔎', order: 19 },
+    shift_lock:   { label: '자동변속기 시프트 록', icon: '⚙️', order: 20 },
+    hood_strut:   { label: '후드·차체 리프트 지지대', icon: '🔧', order: 21 },
+    chassis:      { label: '조향·서스펜션·섀시', icon: '🔎', order: 22 }
   };
 
   const VEHICLES = [
     {
-      id: 'ray',
+      id: 'ray', serviceProfile: 'ray',
       plate: '26라2388',
       name: '레이',
       fullName: '기아 레이 VAN',
@@ -48,7 +58,7 @@
       notes: '경차(1,000cc). 2018-06-05 트레일러 히치 튜닝 등록. 이전 10회.'
     },
     {
-      id: 'colorado',
+      id: 'colorado', serviceProfile: 'colorado',
       plate: '91머4445',
       name: '콜로라도',
       fullName: '쉐보레 콜로라도 3.6 Z71-X AWD',
@@ -78,7 +88,7 @@
       notes: '화물·자가용. 2023-12-20 차체 너비·높이 변경 튜닝. 2025-11-13 자차 사고 수리.'
     },
     {
-      id: 'impala',
+      id: 'impala', serviceProfile: 'impala',
       plate: '25거0986',
       name: '임팔라',
       fullName: '쉐보레 임팔라 2.5',
@@ -140,7 +150,7 @@
       itemKey: 'brake_fluid', odometer: 140895, shop: '서부산서비스 기아오토큐(송정)',
       parts: 59400, labor: 29740, vat: 8914, total: 98054,
       warrantyUntil: '2026-11-25', invoice: 'BK0420-2026-3-005334',
-      nextKm: 180000, nextDate: '2028-10-01',
+      nextKm: 180000, nextDate: '2028-10-01', nextMonthOnly: true,
       note: '작업지시서 권장: 다음 교환 ~18만km / 2028-10'
     },
     {
@@ -174,47 +184,6 @@
     }
   ];
 
-  /* 소모품 교체 주기 (일반 권장 + 작업지시서 확인분) */
-  const SCHEDULES = [
-    /* 레이 1.0 */
-    { vehicleId: 'ray', item: 'engine_oil', km: 10000, months: 12, lastKm: null, lastDate: null },
-    { vehicleId: 'ray', item: 'air_filter', km: 15000, months: 24, lastKm: null, lastDate: null },
-    { vehicleId: 'ray', item: 'cabin_filter', km: 10000, months: 12, lastKm: null, lastDate: null },
-    { vehicleId: 'ray', item: 'brake_fluid', km: 40000, months: 24, lastKm: 140895, lastDate: '2026-10-26' },
-    { vehicleId: 'ray', item: 'brake_pad', km: 45000, months: 36, lastKm: 140895, lastDate: '2026-10-26', note: '2026-10-26 프론트 디스크·패드·캘리퍼 신품' },
-    { vehicleId: 'ray', item: 'coolant', km: 60000, months: 48, lastKm: null, lastDate: null },
-    { vehicleId: 'ray', item: 'trans_fluid', km: 70000, months: 48, lastKm: null, lastDate: null },
-    { vehicleId: 'ray', item: 'spark_plug', km: 70000, months: 60, lastKm: null, lastDate: null },
-    { vehicleId: 'ray', item: 'tire', km: 10000, months: 12, lastKm: null, lastDate: null },
-    { vehicleId: 'ray', item: 'battery', km: null, months: 48, lastKm: null, lastDate: null },
-    { vehicleId: 'ray', item: 'wiper', km: null, months: 12, lastKm: null, lastDate: null },
-    /* 콜로라도 3.6 AWD */
-    { vehicleId: 'colorado', item: 'engine_oil', km: 10000, months: 12, lastKm: null, lastDate: null },
-    { vehicleId: 'colorado', item: 'air_filter', km: 20000, months: 24, lastKm: null, lastDate: null },
-    { vehicleId: 'colorado', item: 'cabin_filter', km: 12000, months: 12, lastKm: null, lastDate: null },
-    { vehicleId: 'colorado', item: 'brake_fluid', km: 40000, months: 24, lastKm: null, lastDate: null },
-    { vehicleId: 'colorado', item: 'brake_pad', km: 50000, months: 36, lastKm: null, lastDate: null },
-    { vehicleId: 'colorado', item: 'coolant', km: 240000, months: 60, lastKm: null, lastDate: null },
-    { vehicleId: 'colorado', item: 'trans_fluid', km: 80000, months: 60, lastKm: null, lastDate: null },
-    { vehicleId: 'colorado', item: 'spark_plug', km: 100000, months: 72, lastKm: null, lastDate: null },
-    { vehicleId: 'colorado', item: 'diff_fluid', km: 45000, months: 48, lastKm: null, lastDate: null },
-    { vehicleId: 'colorado', item: 'tire', km: 10000, months: 12, lastKm: null, lastDate: null },
-    { vehicleId: 'colorado', item: 'battery', km: null, months: 48, lastKm: null, lastDate: null },
-    { vehicleId: 'colorado', item: 'wiper', km: null, months: 12, lastKm: null, lastDate: null },
-    /* 임팔라 2.5 */
-    { vehicleId: 'impala', item: 'engine_oil', km: 10000, months: 12, lastKm: null, lastDate: null },
-    { vehicleId: 'impala', item: 'air_filter', km: 20000, months: 24, lastKm: null, lastDate: null },
-    { vehicleId: 'impala', item: 'cabin_filter', km: 12000, months: 12, lastKm: null, lastDate: null },
-    { vehicleId: 'impala', item: 'brake_fluid', km: 40000, months: 24, lastKm: null, lastDate: null },
-    { vehicleId: 'impala', item: 'brake_pad', km: 50000, months: 36, lastKm: null, lastDate: null },
-    { vehicleId: 'impala', item: 'coolant', km: 240000, months: 60, lastKm: null, lastDate: null },
-    { vehicleId: 'impala', item: 'trans_fluid', km: 80000, months: 60, lastKm: null, lastDate: null },
-    { vehicleId: 'impala', item: 'spark_plug', km: 100000, months: 72, lastKm: null, lastDate: null },
-    { vehicleId: 'impala', item: 'tire', km: 10000, months: 12, lastKm: null, lastDate: null },
-    { vehicleId: 'impala', item: 'battery', km: null, months: 48, lastKm: null, lastDate: null },
-    { vehicleId: 'impala', item: 'wiper', km: null, months: 12, lastKm: null, lastDate: null }
-  ];
-
   /* 대장의 '지금 할 일' — 앱이 스스로 챙기는 항목 */
   const REMINDERS = [
     { id: 'r_col_tax', vehicleId: 'colorado', title: '환경개선부담금 12,520원 납부', due: '2026-11-30', kind: 'tax', otherVehicle: true, note: '다른 차량분 · 미납 시 압류 유지' },
@@ -229,7 +198,7 @@
       vehicles: VEHICLES,
       fuelLogs: FUEL_LOGS,
       maintLogs: MAINT_LOGS,
-      schedules: SCHEDULES,
+      schedules: [], // 사용자 확인 주기. 내장 설명서 기준은 service-rules.js에서 읽는다.
       reminders: REMINDERS,
       documents: [], expenses: [],
       settings: { activeVehicle: 'ray', geminiKey: '', geminiModel: 'gemini-3.1-flash-lite' }

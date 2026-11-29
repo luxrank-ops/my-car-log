@@ -230,7 +230,7 @@ def main():
         page.evaluate('() => { APP.S.tab="maint"; APP.renderAll(); }')
         page.wait_for_timeout(300)
         cons = page.inner_text('#consumableBox')
-        check('소모품 12종 표시', cons.count('교환') >= 1 and '엔진오일' in cons and '브레이크액' in cons, cons[:200].replace('\n', ' '))
+        check('레이 설명서 항목과 명세서 권장 구분 표시', '설명서 점검·교체' in cons and '엔진오일' in cons and '브레이크액' in cons and page.locator('[data-key="order:brake_fluid:replace"]').count() == 1, cons[:200].replace('\n', ' '))
         prog = page.evaluate('() => AI.consumables("ray")')
         bf = [c for c in prog if c['item'] == 'brake_fluid'][0]
         check('브레이크액 마지막 교환 140,895km 반영', bf['lastKm'] == 140895 and bf['status'] in ('ok', 'soon', 'overdue'), f"{bf['lastKm']} {bf['status']}")

@@ -67,7 +67,7 @@
         out.amount = num(a.amount);
         out.unitPrice = num(a.unitPrice);
         out.liters = num(a.liters);
-        out.odometer = num(a.odometer);
+        out.odometer = global.SERVICE.kmValue(typeof a.odometer === 'string' && /^\d[\d,]*$/.test(a.odometer) ? Number(a.odometer.replace(/,/g, '')) : a.odometer);
         out.note = String(a.note || '').trim();
         if (!out.amount && out.unitPrice && out.liters) out.amount = Math.round(out.unitPrice * out.liters);
         return out.amount ? out : null;
@@ -79,11 +79,12 @@
         out.date = normDate(a.date);
         out.item = String(a.item || '').trim();
         out.itemKey = a.itemKey || null;
+        out.serviceAction = global.SERVICE.actionOf(a); out.odometerEstimated = !!a.odometerEstimated;
         out.shop = String(a.shop || '').trim();
         out.total = num(a.total);
         out.parts = num(a.parts);
         out.labor = num(a.labor);
-        out.odometer = num(a.odometer);
+        out.odometer = global.SERVICE.kmValue(typeof a.odometer === 'string' && /^\d[\d,]*$/.test(a.odometer) ? Number(a.odometer.replace(/,/g, '')) : a.odometer);
         out.note = String(a.note || '').trim();
         return (out.item || out.total) ? out : null;
       }
@@ -162,7 +163,7 @@
     }
     return {
       say: '정비 기록으로 이해했습니다. 아래 내용이 맞으면 등록합니다.',
-      actions: [{ do: 'add_maint', vehicleId: p.vehicleId, date: p.date, item: p.itemText || p.item, itemKey: p.itemKey, shop: p.shop, total: p.total, parts: p.parts, labor: p.labor, odometer: p.odometer }],
+      actions: [{ do: 'add_maint', vehicleId: p.vehicleId, date: p.date, item: p.itemText || p.item, itemKey: p.itemKey, serviceAction: p.serviceAction, odometerEstimated: p.odometerGuess, shop: p.shop, total: p.total, parts: p.parts, labor: p.labor, odometer: p.odometer }],
       source: 'local', confident: true
     };
   }
@@ -343,9 +344,16 @@
     const j = await res.json();
     const txt = (j.candidates && j.candidates[0] && j.candidates[0].content.parts.map(p => p.text || '').join('')) || '';
     const parsed = AI.extractJson(txt);
+    const input = global.PARSER.parse(text, ctx);
     return {
       say: String(parsed.say || '').trim(),
-      actions: normActions(parsed.actions, ctx).map(a => a.do === 'add_fuel' ? { ...a, fillType: global.BOOK.parseFill(text) } : a),
+      actions: normActions(parsed.actions, { ...ctx, vehicleId: v.id }).filter(a => !isWrite(a) || a.vehicleId === v.id).map(a => {
+        if (!isWrite(a)) return a;
+        // 모델이 현재 차량 헤더나 예상 km를 새 계기판 측정으로 복사하지 못하게 한다.
+        const meter = { odometer: input.odometer ?? null, odometerEstimated: !!input.odometerGuess };
+        return a.do === 'add_fuel' ? { ...a, ...meter, fillType: global.BOOK.parseFill(text) } :
+          { ...a, ...meter, item: input.itemText || input.item || a.item, itemKey: input.itemKey || null, serviceAction: input.serviceAction || '' };
+      }),
       source: 'gemini'
     };
   }

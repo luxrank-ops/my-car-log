@@ -10,15 +10,25 @@
 
   const FUEL_WORDS = ['주유', '주유소', '리터', '휘발유', '가솔린', '셀프', '충전', '단가', 'L '];
   const MAINT_MAP = [
-    { key: 'engine_oil', words: ['엔진오일', '오일교환', '오일 교환', '오일필터', '오일 필터'] },
-    { key: 'air_filter', words: ['에어클리너', '에어필터', '에어 필터'] },
-    { key: 'cabin_filter', words: ['에어컨필터', '에어컨 필터', '실내필터', '캐빈필터'] },
+    { key: 'oil_level', words: ['엔진오일 레벨', '엔진 오일 레벨', '엔진오일 수위', '오일 레벨', '오일량 점검'] },
+    { key: 'cabin_filter', words: ['에어컨필터', '에어컨 필터', '실내필터', '실내 필터', '실내 에어필터', '공조 장치용 에어필터', '캐빈필터'] },
+    { key: 'air_filter', words: ['에어클리너', '에어 클리너', '에어필터', '에어 필터'] },
     { key: 'brake_fluid', words: ['브레이크오일', '브레이크 오일', '브레이크액', '브레이크 액', 'dot-4', 'dot4'] },
     { key: 'brake_pad', words: ['브레이크패드', '브레이크 패드', '브레이크', '패드', '디스크', '캘리퍼', '라이닝'] },
     { key: 'coolant', words: ['냉각수', '부동액', '라디에이터'] },
     { key: 'trans_fluid', words: ['미션오일', '미션 오일', '변속기오일', '변속기 오일', 'atf'] },
+    { key: 'engine_oil', words: ['엔진오일', '엔진 오일', '오일 수명', 'olm'] },
+    { key: 'daily_check', words: ['운행 전 일상 점검', '운행 전 점검', '운행전 점검'] },
+    { key: 'owner_check', words: ['타이어 공기압·마모 / 워셔액', '월간 점검'] },
+    { key: 'drive_belt', words: ['구동 벨트', '구동벨트'] },
+    { key: 'chassis', words: ['조향·서스펜션·섀시'] },
+    { key: 'ac_dryer', words: ['에어컨 건조제'] },
+    { key: 'evap', words: ['증발가스', '증발 가스'] },
+    { key: 'shift_lock', words: ['시프트 록', '시프트록', '시프트 락', 'btsi'] },
+    { key: 'hood_strut', words: ['후드 지지대', '후드 가스 스트럿', '후드·차체 리프트 지지대'] },
     { key: 'spark_plug', words: ['점화플러그', '플러그', 'spark'] },
-    { key: 'diff_fluid', words: ['디퍼', '데프', '트랜스퍼'] },
+    { key: 'diff_fluid', words: ['디퍼', '데프'] },
+    { key: 'transfer_case', words: ['트랜스퍼', '트랜스퍼 케이스'] },
     { key: 'tire', words: ['타이어', '타이어교환', '공기압', '휠얼라인', '얼라인먼트', '위치교환'] },
     { key: 'battery', words: ['배터리', '밧데리'] },
     { key: 'wiper', words: ['와이퍼', '블레이드'] }
@@ -151,11 +161,18 @@
 
   function detectItem(text) {
     const t = text.toLowerCase();
+    // 겹치는 명칭(브레이크액/브레이크 등)은 구체적인 것을 먼저 소비한다.
+    // 여러 부품을 함께 언급한 문장은 사용자가 어떤 항목을 갱신할지 직접 고른다.
+    let rest = t, hit = null;
     for (const m of MAINT_MAP) {
-      for (const w of m.words) {
-        if (t.indexOf(w) >= 0) return { itemKey: m.key, word: w };
-      }
+      const word = m.words.find(w => rest.includes(w));
+      if (!word) continue;
+      if (hit) return { itemKey: null, word: null };
+      hit = { itemKey: m.key, word };
+      for (const w of m.words) rest = rest.split(w).join(' ');
     }
+    if (hit) return hit;
+    if (/^오일\s*(교환|교체)/.test(t.trim())) return { itemKey: 'engine_oil', word: '오일' };
     return { itemKey: null, word: null };
   }
 
@@ -166,7 +183,13 @@
 
     let odometer = null, odometerGuess = false;
     if (km.length) {
-      odometer = km[0].value;
+      // 다음 권장 거리/주행 간격은 실제 계기판이 아니다. '약/추정' 표시도 보존한다.
+      const actual = km.filter(c => !/(?:다음|권장|예정|간격|주기|남은)[^\d,.;]{0,12}$/.test(text.slice(0,c.index)) && !/^\s*(?:마다|이내|남음|남았|주기)/.test(text.slice(c.index + c.raw.length)));
+      const c = actual[0];
+      if (c) {
+        odometer = c.value;
+        odometerGuess = /(?:추정|예상|대략|약)\s*$/.test(text.slice(0,c.index)) || /^\s*(?:추정|예상|정도)/.test(text.slice(c.index + c.raw.length));
+      }
     } else {
       // 5~6자리 단독 숫자 (금액/수량 문맥이 아닌 것)
       const plain = [];
@@ -234,6 +257,7 @@
       }
       const shopM = text.match(/([가-힣A-Za-z0-9]{2,14}(?:오토큐|서비스센터|카센터|공업사|정비소|타이어|모터스))/);
       const itemLabel = item.itemKey && global.SEED ? (global.SEED.CONSUMABLES[item.itemKey] || {}).label : null;
+      if (nums.odometerGuess) notes.push('주행거리는 추정값이어서 거리 알림에서 제외합니다. 계기판을 확인하면 직접 입력해 주세요.');
       if (!item.itemKey) missing.push('정비 항목');
       if (total == null) missing.push('금액');
       if (!dateInfo.matched) notes.push('날짜가 없어 오늘로 채웠습니다');
@@ -243,7 +267,7 @@
         date: dateInfo.iso, dateMatched: dateInfo.matched,
         vehicleId: veh.vehicleId, vehicleBy: veh.by,
         itemKey: item.itemKey, item: itemLabel || (item.word ? item.word + ' 교환' : ''),
-        itemText: pickItemText(text) || itemLabel,
+        itemText: pickItemText(text) || itemLabel, serviceAction: global.SERVICE.actionOf({ item: text }), odometerGuess: nums.odometerGuess,
         shop: shopM ? shopM[1] : '',
         parts, labor, total,
         odometer: nums.odometer,
@@ -321,7 +345,7 @@
     return Math.round((km / days) * 10) / 10;
   }
 
-  const PARSER = { parse, detectType, findStation, extractDate, detectVehicle, estimateOdometer, dailyAverageFromLogs, normalizeText, moneyCandidates };
+  const PARSER = { parse, detectType, detectItem, findStation, extractDate, detectVehicle, estimateOdometer, dailyAverageFromLogs, normalizeText, moneyCandidates };
   global.PARSER = PARSER;
   if (typeof module !== 'undefined' && module.exports) module.exports = PARSER;
 })(typeof window !== 'undefined' ? window : globalThis);

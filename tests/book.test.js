@@ -3,7 +3,7 @@ const { test, beforeEach, afterEach } = require('node:test');
 const assert = require('node:assert/strict');
 const values = new Map();
 global.localStorage = { getItem: k => values.get(k), setItem: (k, v) => values.set(k, v), removeItem: k => values.delete(k) };
-for (const name of ['core', 'seed', 'manuals', 'library', 'book', 'notice', 'db', 'tasks', 'parser', 'ai', 'agent', 'xlsx-export']) require('../js/' + name);
+for (const name of ['core', 'seed', 'manuals', 'library', 'book', 'notice', 'service-rules', 'service', 'db', 'tasks', 'parser', 'ai', 'agent', 'xlsx-export']) require('../js/' + name);
 global.XLSX = require('../vendor/xlsx.full.min.js');
 const iso = CORE.todayISO, today = '2026-11-29';
 CORE.todayISO = d => d == null ? today : iso(d);
@@ -165,7 +165,7 @@ test('v4 마이그레이션: 과거 완료는 지출/리콜 완료로 추정하�
   const old = DB.exportJSON(); old.data.meta.schema = 4; delete old.data.expenses;
   old.data.fuelLogs.forEach(l => delete l.fillType); const paid = old.data.reminders.find(r => r.id === tax); paid.completedAt = '2026-10-01 09:00';
   const r = old.data.reminders.find(r => r.id === followId); delete r.followUp; r.kind = 'recall'; r.completedAt = '2026-10-02 10:00';
-  await DB.importJSON(old); await DB.init(); assert.equal(DB.getState().meta.schema, 5); assert.equal(DB.expenses().length, 0); assert.equal(reminder(col, tax).completedAt, paid.completedAt);
+  await DB.importJSON(old); await DB.init(); assert.equal(DB.getState().meta.schema, 6); assert.equal(DB.expenses().length, 0); assert.equal(reminder(col, tax).completedAt, paid.completedAt);
   assert.ok(DB.fuelLogs().every(l => l.fillType === 'unknown')); const f = reminder(imp, followId);
   assert.equal(f.kind, 'service'); assert.equal(f.followUp.stage, 'check'); assert.equal(f.previousTaskCompletedAt, '2026-10-02 10:00'); assert.ok(!f.completedAt);
 });

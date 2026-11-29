@@ -13,6 +13,9 @@
 
   const bookUI = window.createBookUI({ openSheet, renderAll, showToast, confirmDelete, active: () => S.vid });
 
+  const serviceUI = window.createServiceUI({ openSheet, closeSheet, openMaintForm, openVehicleForm, renderAll, confirmDelete, showToast,
+    selectMaint: vid => { S.tab = 'maint'; selectVehicle(vid); } });
+
   function resetChats() {
     chatVehicle = S.vid;
     S.chat = [{ role: 'a', text: '차량의 기록·저장 자료·설명서를 함께 보고 있습니다. 자료 제목이나 궁금한 내용을 물어보세요. 완료한 일정을 말하면 앱 기록에 반영합니다.' }];
@@ -39,6 +42,7 @@
     $('#boot').hidden = true;
     $('#app').hidden = false;
     registerSW();
+    if (new URLSearchParams(location.search).get('service') === 'due') serviceUI.center();
   }
 
   function registerSW() {
@@ -54,6 +58,18 @@
 
   /* ================= 이벤트 ================= */
   function bindEvents() {
+    // 슬립·백그라운드 타이머 제한과 자정 경과 모두 처리한다. 열린 입력 폼은 재생성하지 않는다.
+    let lastDay = C.todayISO(), timer;
+    function resume() {
+      clearTimeout(timer);
+      const day = C.todayISO();
+      if (day !== lastDay) { lastDay = day; renderAll(); } else serviceUI.refresh();
+      const midnight = new Date(); midnight.setHours(24, 0, 0, 100);
+      timer = setTimeout(resume, Math.max(100, midnight.getTime() - Date.now()));
+    }
+    resume(); window.addEventListener('pageshow', resume); window.addEventListener('focus', resume);
+    document.addEventListener('visibilitychange', () => { if (!document.hidden) resume(); });
+    navigator.serviceWorker?.addEventListener('message', e => { if (e.data?.kind === 'service-due') serviceUI.center(); });
     document.addEventListener('click', onClick);
     document.addEventListener('input', onInput);
     $('#chatForm').addEventListener('submit', e => {
@@ -96,6 +112,7 @@
     if (!t) return;
     const act = t.dataset.act, id = t.dataset.id;
     if (act.startsWith('book-')) { bookUI.handle(t); return; }
+    if (act.startsWith('svc-')) { serviceUI.handle(t); return; }
     if (act.startsWith('lib-')) { libraryUI.handle(t); return; }
     switch (act) {
       case 'vehicle': selectVehicle(id); break;
@@ -106,12 +123,16 @@
       case 'add-maint': openMaintForm(); break;
       case 'edit-maint': openMaintForm(DB.getState().maintLogs.find(m => m.id === id)); break;
       case 'del-maint': confirmDelete('정비 기록을 삭제할까요?', () => { DB.removeMaint(id); renderAll(); showToast('삭제했습니다'); }); break;
-      case 'reg-consumable': openMaintForm({ itemKey: t.dataset.item }); break;
       case 'ask': ask(t.dataset.q); break;
       case 'ref': openManualDetail(id); break;
       case 'gemini': geminiDeep(t.dataset.q, t.dataset.vid, t.dataset.chat === 'agent'); break;
       case 'task-toggle': toggleTask(t); break;
-      case 'fill-odo': fillOdometerSuggestion(); break;
+      case 'fill-odo': fillOdometerSuggestion(Number(t.dataset.v)); break;
+      case 'confirm-odo': {
+        const field = t.closest('.field').querySelector('input');
+        if (field.value === '' || window.SERVICE.kmValue(Number(field.value)) == null) { showToast('실제 계기판 km를 입력하세요.'); break; }
+        field.dataset.estimated = '0'; t.hidden = true; showToast('실측 거리로 확인했습니다. 등록해야 저장됩니다.'); break;
+      }
       case 'qi-sample': fillQuickSample(); break;
       case 'qi-photo': $('#fileReceipt').click(); break;
       case 'qi-photo-del': removeQuickPhoto(Number(t.dataset.idx)); break;
@@ -147,7 +168,11 @@
   }
 
   function onInput(e) {
-    if (e.target.id === 'ff_odo') e.target.dataset.estimated = '0';
+    if (/^vf_(year|engine|trans|full)$/.test(e.target.id) && $('#vf_profile')) $('#vf_profile').value = '';
+    if (['mf_odo', 'ff_odo'].includes(e.target.id)) {
+      e.target.dataset.estimated = '0'; const confirm = e.target.closest('.field').querySelector('[data-act="confirm-odo"]');
+      if (confirm) confirm.hidden = true;
+    }
     if (e.target.id === 'manualSearch') {
       S.query = e.target.value;
       renderManualList();
@@ -166,8 +191,12 @@
 
   /* ================= 렌더 ================= */
   function renderAll() {
+    const empty = DB.vehicles().length === 0;
+    if (empty) S.tab = 'settings';
+    $('#btnQuickTop').disabled = empty; $('#agentFab').disabled = empty;
     if (S.vid !== chatVehicle) resetChats();
     renderVehTabs();
+    serviceUI.refresh();
     $$('.tab').forEach(b => b.classList.toggle('active', b.dataset.tab === S.tab));
     ['home', 'fuel', 'maint', 'manual', 'settings'].forEach(k => {
       const el = document.getElementById('view-' + k);
@@ -248,7 +277,7 @@
       </div>
       <div class="stat">
         <div class="k">주행거리</div>
-        <div class="v">${v.odometer ? num(v.odometer) : '-'}<small>km</small></div>
+        <div class="v">${v.odometer != null ? num(v.odometer) : '-'}<small>km</small></div>
         <div class="s">${fmtDate(v.odometerDate)} 기준</div>
       </div>
       <div class="stat">
@@ -397,31 +426,7 @@
     const v = DB.vehicle(S.vid);
     const cons = AI.consumables(v.id);
     $('#maintTools').innerHTML = bookUI.linkHTML({ type: 'history', vid: v.id }) + bookUI.linkHTML({ type: 'follow', vid: v.id });
-    $('#consumableBox').innerHTML = `
-      <div class="row-split" style="margin-bottom:10px">
-        <h2 style="font-size:13px">소모품 진행률</h2>
-        <span class="pill ${v.odometerStale ? 'a' : 'g'}">${v.odometerStale ? '주행거리 ' + fmtDate(v.odometerDate) : '주행 ' + num(v.odometer) + 'km'}</span>
-      </div>
-      <div class="cons">
-        ${cons.map(c => {
-          const pct = c.progress == null ? 0 : Math.max(0, Math.min(100, Math.round(c.progress * 100)));
-          const cls = c.status === 'overdue' ? 'crit' : c.status === 'soon' ? 'warn' : '';
-          const val = c.status === 'unknown' ? '<span style="color:#96600a">기록 없음</span>'
-            : c.remainKm != null ? (c.remainKm >= 0 ? '남은 ' + num(Math.round(c.remainKm)) + 'km' : '초과 ' + num(Math.abs(Math.round(c.remainKm))) + 'km')
-              : (c.nextDate ? '예정 ' + fmtDate(c.nextDate) : pct + '%');
-          return `<div class="cons-item">
-            <div class="cons-top">
-              <span class="cons-name">${esc(c.icon)} ${esc(c.label)}</span>
-              <span class="cons-val">${val}</span>
-            </div>
-            <div class="bar ${cls}"><i style="width:${c.status === 'unknown' ? 0 : Math.min(100, pct)}%"></i></div>
-            <div class="row-split">
-              <span class="cons-note">${c.km ? num(c.km) + 'km' : ''}${c.km && c.months ? ' / ' : ''}${c.months ? c.months + '개월' : ''}${c.lastDate ? ' · 최근 ' + fmtShort(c.lastDate) : ''}</span>
-              ${c.status === 'unknown' || pct >= 85 ? `<button class="mini" data-act="reg-consumable" data-item="${esc(c.item)}">교환 등록</button>` : ''}
-            </div>
-          </div>`;
-        }).join('')}
-      </div>`;
+    $('#consumableBox').innerHTML = serviceUI.panel(v, cons);
 
     const ms = DB.maintLogs(v.id);
     $('#maintList').innerHTML = ms.length ? ms.map(m => {
@@ -432,7 +437,7 @@
           <div class="rt"><div class="rname">${esc(m.item)}</div><div class="ramt">${m.total ? won(m.total) : '-'}</div></div>
           <div class="rsub">
             <span>${fmtDate(m.date)}</span>
-            ${m.odometer ? `<span>${num(m.odometer)}km</span>` : ''}
+            ${m.odometer != null ? `<span>${num(m.odometer)}km${m.odometerEstimated ? ' (추정)' : ''}</span>` : ''}
             <span>${esc(m.shop || '')}</span>
             ${wd != null && wd >= -3 ? `<span class="pill ${wd <= 7 ? 'a' : 'g'}">보증 ${C.ddayLabel(m.warrantyUntil)}</span>` : ''}
           </div>
@@ -569,7 +574,7 @@
     $('#vehicleAdmin').innerHTML = DB.vehicles().map(v => `
       <div class="veh-admin-row">
         <div class="badge" style="width:34px;height:34px;border-radius:10px;display:grid;place-items:center;background:${esc(v.color)}22;color:${esc(v.color)}">${vehEmoji(v)}</div>
-        <div style="flex:1"><div class="nm">${esc(v.name)} ${esc(v.plate)}</div><div class="sub">${esc(v.fullName || '')} · ${v.odometer ? num(v.odometer) + 'km' : '주행거리 미입력'}</div></div>
+        <div style="flex:1"><div class="nm">${esc(v.name)} ${esc(v.plate)}</div><div class="sub">${esc(v.fullName || '')} · ${v.odometer != null ? num(v.odometer) + 'km' : '주행거리 미입력'}</div></div>
         <button class="mini" data-act="lib-open" data-vid="${esc(v.id)}">자료실</button>
         <button class="mini" data-act="edit-vehicle" data-id="${esc(v.id)}">수정</button>
         ${DB.vehicles().length > 1 ? `<button class="mini" data-act="del-vehicle" data-id="${esc(v.id)}">삭제</button>` : ''}
@@ -647,11 +652,15 @@
 
   /* ================= 주유 폼 ================= */
   const fillOptions = type => Object.entries(B.fills).map(([k, label]) => `<option value="${k}" ${k === B.fillType(type) ? 'selected' : ''}>${label}</option>`).join('');
+  function meterField(id, rec) {
+    return `<div class="field"><label for="${id}">주행거리(km)</label><input type="number" inputmode="numeric" min="0" step="1" id="${id}" data-estimated="${rec.odometerEstimated ? 1 : 0}" value="${esc(rec.odometer)}" placeholder="계기판 실측값">
+        <button type="button" class="mini" data-act="confirm-odo" ${rec.odometerEstimated ? '' : 'hidden'}>추정값 → 실측 km로 확인</button></div>`;
+  }
   function fuelFields(d) {
     const rec = d || {};
     return `<div class="form-grid">
       <label class="field"><span>날짜</span><input type="date" id="ff_date" value="${esc(rec.date || C.todayISO())}"></label>
-      <label class="field"><span>주행거리(km)</span><input type="number" inputmode="numeric" id="ff_odo" data-estimated="${rec.odometerEstimated ? 1 : 0}" value="${rec.odometer != null ? rec.odometer : ''}" placeholder="예: 141545"></label>
+      ${meterField('ff_odo', rec)}
       <label class="field full"><span>주유소</span><input type="text" id="ff_station" value="${esc(rec.station || '')}" placeholder="예: 송산주유소"></label>
       <label class="field"><span>단가(원/L)</span><input type="number" id="ff_unit" value="${rec.unitPrice || ''}" placeholder="1816"></label>
       <label class="field"><span>수량(L)</span><input type="number" step="0.001" id="ff_liters" value="${rec.liters || ''}" placeholder="33.04"></label>
@@ -683,11 +692,12 @@
       });
   }
 
-  function fillOdometerSuggestion() {
-    const v = DB.vehicle(S.vid);
-    const est = window.PARSER.estimateOdometer(v, DB.fuelLogs(S.vid), C.todayISO());
+  function fillOdometerSuggestion(est) {
     const el = $('#ff_odo');
-    if (el && est) { el.dataset.estimated = '1'; el.value = est; showToast('예상 주행거리 ' + num(est) + 'km를 넣었습니다', 'ok'); }
+    if (el && window.SERVICE.kmValue(est) != null) {
+      el.dataset.estimated = '1'; el.value = est; el.closest('.field').querySelector('[data-act="confirm-odo"]').hidden = false;
+      showToast('예상 주행거리 ' + num(est) + 'km를 넣었습니다', 'ok');
+    }
   }
 
   function autoCalcFuel() {
@@ -703,7 +713,7 @@
     const vId = S.editing ? (DB.getState().fuelLogs.find(f => f.id === S.editing) || {}).vehicleId || S.vid : S.vid;
     return {
       vehicleId: vId,
-      date: $('#ff_date').value || C.todayISO(),
+      date: $('#ff_date').value,
       odometer: $('#ff_odo').value ? Number($('#ff_odo').value) : null,
       station: $('#ff_station').value.trim(), fillType: $('#ff_fill').value, odometerEstimated: $('#ff_odo').dataset.estimated === '1',
       unitPrice: $('#ff_unit').value ? Number($('#ff_unit').value) : null,
@@ -714,9 +724,16 @@
     };
   }
 
+  function fuelReady(r) {
+    const problem = !B.validAmount(r.amount) ? '양의 원 단위 금액을 확인해 주세요.' :
+      !B.validDate(r.date) || r.date > C.todayISO() ? '실제 주유한 날짜를 확인해 주세요.' :
+      r.odometer != null && window.SERVICE.kmValue(r.odometer) == null ? '계기판 km는 0 이상의 정수로 입력하세요.' : '';
+    if (problem) showToast(problem, 'err');
+    return !problem;
+  }
   function saveFuelForm() {
     const r = readFuelForm();
-    if (!B.validAmount(r.amount)) { showToast('양의 원 단위 금액을 넣어 주세요', 'err'); return; }
+    if (!fuelReady(r)) return;
     if (!r.liters && r.unitPrice) r.liters = Math.round((r.amount / r.unitPrice) * 1000) / 1000;
     if (!r.unitPrice && r.liters) r.unitPrice = Math.round(r.amount / r.liters);
     if (S.editing) { DB.updateFuel(S.editing, r); showToast('주유 기록을 수정했습니다', 'ok'); }
@@ -734,10 +751,11 @@
       `<option value="${k}" ${rec.itemKey === k ? 'selected' : ''}>${esc(SEED.CONSUMABLES[k].label)}</option>`).join('');
     return `<div class="form-grid">
       <label class="field"><span>날짜</span><input type="date" id="mf_date" value="${esc(rec.date || C.todayISO())}"></label>
-      <label class="field"><span>주행거리(km)</span><input type="number" id="mf_odo" value="${rec.odometer != null ? rec.odometer : ''}" placeholder="140895"></label>
+      ${meterField('mf_odo', rec)}
       <label class="field full"><span>정비 항목</span><input type="text" id="mf_item" value="${esc(rec.item || '')}" placeholder="예: 엔진오일 교환"></label>
-      <label class="field full"><span>소모품 연결(주기 자동 갱신)</span>
+      <label class="field full"><span>정비 기준에 연결할 항목</span>
         <select id="mf_itemKey"><option value="">연결 안 함</option>${opts}</select></label>
+      <label class="field full"><span>실제 작업 (점검은 교체 주기를 갱신하지 않습니다)</span><select id="mf_action">${serviceUI.actionOptions(window.SERVICE.actionOf(rec))}</select></label>
       <label class="field full"><span>정비소</span><input type="text" id="mf_shop" value="${esc(rec.shop || '')}" placeholder="예: 서부산서비스 기아오토큐"></label>
       <label class="field"><span>부품비</span><input type="number" id="mf_parts" value="${rec.parts != null ? rec.parts : ''}"></label>
       <label class="field"><span>공임</span><input type="number" id="mf_labor" value="${rec.labor != null ? rec.labor : ''}"></label>
@@ -748,7 +766,9 @@
       <label class="field"><span>명세서 번호</span><input id="mf_invoice" maxlength="100" value="${esc(rec.invoice)}"></label>
       <label class="field"><span>연결 명세서 (자료실)</span><select id="mf_statement"><option value="">선택 안 함</option>${DB.documents(rec.vehicleId || S.vid).map(d => `<option value="${esc(d.id)}" ${rec.statementId === d.id ? 'selected' : ''}>${esc(d.title)}</option>`).join('')}</select></label>
       <label class="field"><span>무상보증 만료</span><input type="date" id="mf_warranty" value="${esc(rec.warrantyUntil || '')}"></label>
-      <label class="field"><span>다음 교체(km)</span><input type="number" id="mf_nextkm" value="${rec.nextKm || ''}"></label>
+      <label class="field"><span>다음 권장 km (명세서)</span><input type="number" min="0" step="1" id="mf_nextkm" value="${esc(rec.nextKm)}"></label>
+      <div class="field"><label for="mf_precision">다음 권장 시점 (명세서)</label><select id="mf_precision"><option value="date">날짜 지정</option><option value="month" ${rec.nextMonthOnly ? 'selected' : ''}>월만 지정</option></select>
+        <input type="${rec.nextMonthOnly ? 'month' : 'date'}" aria-label="다음 권장 시점" id="mf_nextdate" value="${esc(rec.nextMonthOnly ? rec.nextDate?.slice(0, 7) : rec.nextDate)}"></div>
       <label class="field full"><span>메모</span><input type="text" id="mf_note" value="${esc(rec.note || '')}" placeholder="선택"></label>
     </div>
     <div class="form-note" id="mf_note_calc">부품비+공임을 넣으면 부가세·합계를 자동 계산합니다.</div>`;
@@ -785,9 +805,9 @@
     const vId = S.editing ? (DB.getState().maintLogs.find(m => m.id === S.editing) || {}).vehicleId || S.vid : S.vid;
     return {
       vehicleId: vId,
-      date: $('#mf_date').value || C.todayISO(),
+      date: $('#mf_date').value,
       item: $('#mf_item').value.trim() || (SEED.CONSUMABLES[$('#mf_itemKey').value] || {}).label || '정비',
-      itemKey: $('#mf_itemKey').value || null,
+      itemKey: $('#mf_itemKey').value || null, serviceAction: $('#mf_action').value, odometerEstimated: $('#mf_odo').dataset.estimated === '1',
       odometer: $('#mf_odo').value ? Number($('#mf_odo').value) : null,
       shop: $('#mf_shop').value.trim(),
       parts: $('#mf_parts').value ? Number($('#mf_parts').value) : null,
@@ -798,15 +818,26 @@
       invoice: $('#mf_invoice').value.trim(), statementId: $('#mf_statement').value || null,
       warrantyUntil: $('#mf_warranty').value || null,
       nextKm: $('#mf_nextkm').value ? Number($('#mf_nextkm').value) : null,
+      nextDate: $('#mf_nextdate').value ? $('#mf_nextdate').value + ($('#mf_precision').value === 'month' ? '-01' : '') : null,
+      nextMonthOnly: !!$('#mf_nextdate').value && $('#mf_precision').value === 'month',
       note: $('#mf_note').value.trim(),
       photos: (S.editPhotos && S.editPhotos.length) ? S.editPhotos.slice() : null
     };
   }
 
+  function maintReady(r) {
+    const badKm = r.nextKm != null && (window.SERVICE.kmValue(r.nextKm) == null || !r.odometerEstimated && r.nextKm <= (r.odometer ?? -1));
+    const problem = !B.validDate(r.date) || r.date > C.todayISO() ? '실시한 정비 날짜를 확인해 주세요.' :
+      r.odometer != null && window.SERVICE.kmValue(r.odometer) == null ? '실측 km는 0 이상의 정수로 입력하세요.' :
+      (r.nextKm != null || r.nextDate) && (!r.itemKey || !r.serviceAction) ? '다음 권장을 알리려면 항목과 실제 작업을 선택하세요.' :
+      badKm || r.nextDate && !window.SERVICE.validTargetDate(r) ? '다음 권장 날짜와 거리가 작업 시점보다 앞서는지 확인해 주세요.' : '';
+    if (problem) showToast(problem, 'err');
+    return !problem;
+  }
   function saveMaintForm() {
-    const r = readMaintForm();
+    const r = readMaintForm(); if (!maintReady(r)) return;
     if (S.editing) { DB.updateMaint(S.editing, r); showToast('정비 기록을 수정했습니다', 'ok'); }
-    else { DB.addMaint(r); showToast('정비 기록을 등록했습니다 · 소모품 주기가 갱신됩니다', 'ok'); }
+    else { DB.addMaint(r); showToast('정비 기록을 등록했습니다', 'ok'); }
     S.editing = null;
     closeSheet();
     S.tab = 'maint';
@@ -826,8 +857,9 @@
         <label class="field"><span>연료탱크(L)</span><input type="number" step="0.1" id="vf_tank" value="${d.tankL || ''}"></label>
         <label class="field"><span>엔진</span><input type="text" id="vf_engine" value="${esc(d.engine || '')}" placeholder="1.0 가솔린"></label>
         <label class="field"><span>변속기</span><input type="text" id="vf_trans" value="${esc(d.transmission || '')}" placeholder="자동 4단"></label>
+        <label class="field full"><span>정비 알림에 쓸 설명서 (연식·사양 변경 시 다시 선택)</span><select id="vf_profile">${serviceUI.profileOptions(d.serviceProfile)}</select></label>
         <label class="field full"><span>차대번호</span><input type="text" id="vf_vin" value="${esc(d.vin || '')}"></label>
-        <label class="field"><span>주행거리(km)</span><input type="number" id="vf_odo" value="${d.odometer || ''}"></label>
+        <label class="field"><span>주행거리(km)</span><input type="number" id="vf_odo" min="0" step="1" value="${esc(d.odometer)}"></label>
         <label class="field"><span>주행거리 기준일</span><input type="date" id="vf_ododate" value="${esc(d.odometerDate || '')}"></label>
         <label class="field"><span>검사 만료일</span><input type="date" id="vf_insp" value="${esc(d.inspectionEnd || '')}"></label>
         <label class="field"><span>보험 만료일</span><input type="date" id="vf_insend" value="${esc((d.insurance && d.insurance.end) || '')}"></label>
@@ -844,7 +876,7 @@
     const rec = {
       plate,
       name: $('#vf_name').value.trim() || plate,
-      fullName: $('#vf_full').value.trim(),
+      fullName: $('#vf_full').value.trim(), serviceProfile: $('#vf_profile').value,
       year: $('#vf_year').value ? Number($('#vf_year').value) : null,
       tankL: $('#vf_tank').value ? Number($('#vf_tank').value) : null,
       engine: $('#vf_engine').value.trim(),
@@ -860,11 +892,11 @@
       color: prev.color || '#2b57e6',
       emoji: prev.emoji || '🚗'
     };
+    if (rec.odometer != null && (window.SERVICE.kmValue(rec.odometer) == null || !B.validDate(rec.odometerDate) || rec.odometerDate > C.todayISO())) { showToast('계기판 km와 실제 확인일을 함께 입력하세요.', 'err'); return; }
     if (rec.odometer !== prev.odometer || rec.odometerDate !== prev.odometerDate) { rec.odometerEstimated = false; rec.odometerSource = '직접 입력'; }
     if (S.editing) { DB.updateVehicle(S.editing, rec); showToast('차량 정보를 저장했습니다', 'ok'); }
     else {
       const added = DB.addVehicle(rec);
-      DB.getState().schedules.push(...defaultSchedules(added.id));
       S.vid = added.id;
       DB.setSetting('activeVehicle', added.id);
       showToast('차량을 추가했습니다', 'ok');
@@ -872,16 +904,6 @@
     S.editing = null;
     closeSheet();
     renderAll();
-  }
-
-  function defaultSchedules(vid) {
-    const base = [
-      ['engine_oil', 10000, 12], ['air_filter', 20000, 24], ['cabin_filter', 12000, 12],
-      ['brake_fluid', 40000, 24], ['brake_pad', 50000, 36], ['coolant', 60000, 48],
-      ['trans_fluid', 80000, 60], ['spark_plug', 100000, 72], ['tire', 10000, 12],
-      ['battery', null, 48], ['wiper', null, 12]
-    ];
-    return base.map(b => ({ vehicleId: vid, item: b[0], km: b[1], months: b[2], lastKm: null, lastDate: null }));
   }
 
   /* ================= AI 빠른 입력 ================= */
@@ -942,6 +964,9 @@
       $('#qiResult').innerHTML = `<div class="form-note">납부·기타 비용은 주유로 등록하지 않습니다. 고지서는 정보 저장소에서 원본을 올려 일정을 검토하세요. 실제 납부는 기존 일정을 먼저 확인하고, 별도 지출만 월 정산에서 추가하세요.${v ? `<div class="book-tools"><button class="mini" data-act="lib-open" data-vid="${esc(v.id)}">정보 저장소</button>${bookUI.linkHTML({ type: 'month', vid: v.id })}</div>` : ' 대상 차량을 확인해 주세요.'}</div>`;
       return;
     }
+    if (!C.vehicleScope(txt, DB.vehicles(), S.vid)) {
+      S.quickDraft = null; $('#qiResult').innerHTML = '<div class="form-note">기록할 차량의 번호판 하나만 지정해 주세요.</div>'; return;
+    }
     const p = window.PARSER.parse(txt, { vehicles: DB.vehicles(), today: C.todayISO() });
     if (!p.ok) { $('#qiResult').innerHTML = '<div class="form-note">금액을 찾지 못했습니다. 금액을 포함해 다시 시도해 주세요.</div>'; return; }
     S.quickDraft = p;
@@ -968,7 +993,7 @@
         `<div class="btn-row"><button class="btn primary" data-act="qi-save">이대로 등록</button></div>`;
     } else {
       const draft = {
-        vehicleId: p.vehicleId, date: p.date, item: p.itemText || p.item || '', itemKey: p.itemKey, odometer: p.odometer,
+        vehicleId: p.vehicleId, date: p.date, item: p.itemText || p.item || '', itemKey: p.itemKey, odometer: p.odometer, odometerEstimated: !!p.odometerGuess, serviceAction: p.serviceAction,
         shop: p.shop, parts: p.parts, labor: p.labor, total: p.total, note: ''
       };
       $('#qiResult').innerHTML = head + maintFields(draft) +
@@ -988,7 +1013,7 @@
       const r = readFuelForm();
       r.vehicleId = p.vehicleId || S.vid;
       r.photos = photos;
-      if (!B.validAmount(r.amount)) { showToast('양의 원 단위 금액을 확인해 주세요', 'err'); return; }
+      if (!fuelReady(r)) return;
       if (!r.liters && r.unitPrice) r.liters = Math.round((r.amount / r.unitPrice) * 1000) / 1000;
       if (!r.unitPrice && r.liters) r.unitPrice = Math.round(r.amount / r.liters);
       DB.addFuel(r);
@@ -996,7 +1021,7 @@
     } else {
       const r = readMaintForm();
       r.vehicleId = p.vehicleId || S.vid;
-      r.photos = photos;
+      r.photos = photos; if (!maintReady(r)) return;
       DB.addMaint(r);
       showToast('정비 등록 · ' + (r.total ? won(r.total) : r.item) + (r.photos ? ' / 📷' + r.photos.length : '') + seqTag, 'ok');
     }
@@ -1094,11 +1119,13 @@
   function ocrRecordToText(j) {
     const parts = [];
     if (j.date) parts.push(j.date);
+    if (j.plate) parts.push(String(j.plate));
     if (j.station) parts.push(j.station);
     if (j.amount) parts.push(String(j.amount) + '원');
     if (j.unitPrice) parts.push(String(j.unitPrice) + '원/L');
     if (j.liters) parts.push(String(j.liters) + 'L');
-    if (j.odometer) parts.push(String(j.odometer) + 'km');
+    // OCR 거리는 직접 대조하기 전까지 실측으로 쓰지 않는다. 재분석해도 추정 표지가 남는다.
+    if (window.SERVICE.kmValue(j.odometer) != null) parts.push('추정 ' + j.odometer + 'km');
     if (j.item) parts.push(j.item);
     return parts.join(' ');
   }
@@ -1253,14 +1280,14 @@
       lines = [
         fmtDate(a.date) + ' · ' + esc(v.name),
         esc(a.station || '주유소 미입력'),
-        won(a.amount) + (a.liters ? ' · ' + r1(a.liters) + 'L' : '') + (a.unitPrice ? ' · ' + num(a.unitPrice) + '원/L' : '') + (a.odometer ? ' · ' + num(a.odometer) + 'km' : '')
+        won(a.amount) + (a.liters ? ' · ' + r1(a.liters) + 'L' : '') + (a.unitPrice ? ' · ' + num(a.unitPrice) + '원/L' : '') + (a.odometer != null ? ' · ' + num(a.odometer) + 'km' + (a.odometerEstimated ? ' (추정 · 거리 알림 제외)' : '') : '')
       ];
     } else if (a.do === 'add_maint') {
       title = '🔧 정비 기록 등록';
       lines = [
         fmtDate(a.date) + ' · ' + esc(v.name),
         esc(a.item || '정비') + (a.shop ? ' · ' + esc(a.shop) : ''),
-        (a.total ? won(a.total) : '금액 미입력') + (a.odometer ? ' · ' + num(a.odometer) + 'km' : '')
+        (a.total ? won(a.total) : '금액 미입력') + (a.odometer != null ? ' · ' + num(a.odometer) + 'km' + (a.odometerEstimated ? ' (추정 · 거리 알림 제외)' : '') : '')
       ];
     }
     const body = lines.filter(Boolean).join('\n');
@@ -1272,6 +1299,7 @@
     }
     return `<div class="acard"><div class="at">${title}</div><div class="al">${body}</div>
       ${a.do === 'add_fuel' ? `<label class="field"><span>채움 상태</span><select id="fill_${esc(card.id)}">${fillOptions(a.fillType)}</select></label>` : ''}
+      ${a.do === 'add_maint' ? `<label class="field"><span>실제 작업</span><select id="service_${esc(card.id)}">${serviceUI.actionOptions(window.SERVICE.actionOf(a))}</select></label>` : ''}
       <div class="abtns"><button class="mini" data-act="agent-no" data-id="${card.id}">취소</button><button class="mini" style="background:#2b57e6;border-color:#2b57e6;color:#fff" data-act="agent-ok" data-id="${card.id}">등록</button></div></div>`;
   }
 
@@ -1332,21 +1360,24 @@
     const a = card.action;
     if (a.do === 'add_fuel') {
       const r = {
-        vehicleId: a.vehicleId || S.vid, date: a.date || C.todayISO(), odometer: a.odometer || null,
+        vehicleId: a.vehicleId || S.vid, date: a.date || C.todayISO(), odometer: a.odometer ?? null,
         station: a.station || '', fillType: ($('#fill_' + id) || {}).value || a.fillType, odometerEstimated: !!a.odometerEstimated, unitPrice: a.unitPrice || null, liters: a.liters || null,
         amount: a.amount || null, note: a.note || ''
       };
+      if (!fuelReady(r)) return;
       if (!r.liters && r.unitPrice) r.liters = Math.round((r.amount / r.unitPrice) * 1000) / 1000;
       if (!r.unitPrice && r.liters) r.unitPrice = Math.round(r.amount / r.liters);
       DB.addFuel(r);
       showToast('주유 등록 · ' + won(r.amount), 'ok');
     } else if (a.do === 'add_maint') {
-      DB.addMaint({
+      const r = {
         vehicleId: a.vehicleId || S.vid, date: a.date || C.todayISO(), item: a.item || '정비',
-        itemKey: a.itemKey || null, odometer: a.odometer || null, shop: a.shop || '',
+        itemKey: a.itemKey || null, serviceAction: ($('#service_' + id) || {}).value || '', odometer: a.odometer ?? null, odometerEstimated: !!a.odometerEstimated, shop: a.shop || '',
         parts: a.parts || null, labor: a.labor || null, vat: null, total: a.total || null,
         warrantyUntil: null, nextKm: null, note: a.note || ''
-      });
+      };
+      if (!maintReady(r)) return;
+      DB.addMaint(r);
       showToast('정비 등록 · ' + (a.total ? won(a.total) : (a.item || '')), 'ok');
     }
     card.status = 'done';
@@ -1372,6 +1403,10 @@
 
   // JSON 복원
   document.addEventListener('change', e => {
+    if (e.target.id === 'mf_precision') {
+      const input = $('#mf_nextdate'), prev = input.value; input.type = e.target.value;
+      input.value = e.target.value === 'month' ? prev.slice(0, 7) : ''; // 월만 알 때 1일을 확정일로 만들지 않는다.
+    }
     if (e.target.id.startsWith('fill_ag_')) { const card = S.agentPending[e.target.id.slice(5)]; if (card) card.action.fillType = B.fillType(e.target.value); }
     if (e.target.id === 'fileImport') {
       const f = e.target.files && e.target.files[0];

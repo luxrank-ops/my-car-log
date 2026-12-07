@@ -113,6 +113,28 @@
         </div>
       </div>
 
+      <div class="card" id="syncCard">
+        <h2>알림·캘린더 동기화 (선택)</h2>
+        <p class="muted">내 Cloudflare Worker에 검사·보험·세금·정비 일정만 올려 매일 08:00 텔레그램 알림과 구글 캘린더 구독을 켭니다. 번호판·차대번호·금액·첨부는 보내지 않습니다. 설정 방법은 저장소의 SETUP.md를 보세요.</p>
+        <label class="field">
+          <span>Worker URL</span>
+          <input type="url" id="syncUrl" placeholder="https://my-car-log-sync.○○.workers.dev" autocomplete="off">
+        </label>
+        <label class="field">
+          <span>동기화 키 (Worker의 SYNC_KEY와 동일)</span>
+          <input type="password" id="syncKey" placeholder="16자 이상 (이 폰에만 저장)" autocomplete="off">
+        </label>
+        <div class="btn-row">
+          <button class="btn" data-act="sync-save">저장</button>
+          <button class="btn" data-act="sync-now">지금 동기화</button>
+        </div>
+        <div class="btn-row">
+          <button class="btn" data-act="sync-ics">📅 캘린더 구독 URL 복사</button>
+          <button class="btn" data-act="sync-test">✈️ 텔레그램 테스트</button>
+        </div>
+        <div class="hint" id="syncState"></div>
+      </div>
+
       <div class="card">
         <h2>AI 설정</h2>
         <p class="muted">문자·메모 자동 파서와 진단·예측은 API 키 없이 100% 오프라인으로 동작합니다. Gemini 키를 넣으면 영수증 사진 읽기와 심층 답변이 켜집니다.</p>
@@ -237,6 +259,7 @@
 <script src="js/book-ui.js"></script>
 <script src="js/service-ui.js"></script>
 <script src="js/calendar-ui.js"></script>
+<script src="js/sync.js"></script>
 <script src="js/app.js"></script>
 </body>
 </html>

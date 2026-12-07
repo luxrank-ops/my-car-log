@@ -369,7 +369,7 @@
     const hasKey = !!(global.AI && global.AI.geminiKey());
     if (local.confident || !hasKey) {
       if (!local.say && !local.actions.length) {
-        local.say = '이해하지 못했습니다. 이렇게 말해 보세요.\n· "주유 탭 열어줘"\n· "11/28 5만원 송산주유소 주유 넣어줘"\n· "엑셀 내보내줘"';
+        local.say = '이해하지 못했습니다. 이렇게 말해 보세요.\n· "주유 탭 열어줘"\n· "11/28 5만원 예시주유소 주유 넣어줘"\n· "엑셀 내보내줘"';
       }
       return local;
     }

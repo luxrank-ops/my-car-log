@@ -48,6 +48,7 @@
     S.vid = DB.settings().activeVehicle && DB.vehicle(DB.settings().activeVehicle) ? DB.settings().activeVehicle : (vs[0] && vs[0].id);
     if (location.hash === '#calendar') S.tab = 'calendar';
     bindEvents();
+    if (window.SYNC) window.SYNC.schedule(1500); // 앱 열 때 자동 동기화(설정한 경우만)
     renderAll();
     $('#boot').hidden = true;
     $('#app').hidden = false;
@@ -156,6 +157,10 @@
       case 'ep-del': removeEditPhoto(Number(t.dataset.idx)); break;
       case 'ep-view': openPhotoViewer(S.editPhotos, Number(t.dataset.idx)); break;
       case 'view-photo': viewRecordPhotos(t.dataset.kind, id, Number(t.dataset.idx || 0)); break;
+      case 'sync-save': syncAction('save'); break;
+      case 'sync-now': syncAction('now'); break;
+      case 'sync-ics': syncAction('ics'); break;
+      case 'sync-test': syncAction('test'); break;
       case 'clear-patterns': window.AGENT.clearPatterns(); renderSettings(); showToast('학습한 패턴을 지웠습니다'); break;
       case 'agask': sendAgent(t.dataset.q); break;
       case 'agent-ok': confirmAgentAction(id); break;
@@ -190,7 +195,7 @@
       S.query = e.target.value;
       renderManualList();
     }
-    if (e.target.id === 'geminiKey' || e.target.id === 'geminiModel') return;
+    if (['geminiKey', 'geminiModel', 'syncUrl', 'syncKey'].includes(e.target.id)) return;
     // 폼 자동 계산
     if (/^ff_(unit|liters|amount)$/.test(e.target.id)) autoCalcFuel();
     if (/^mf_(parts|labor|total)$/.test(e.target.id)) autoCalcMaint();
@@ -577,8 +582,37 @@
     render();
   }
 
+  /* ---------- 동기화(선택) ---------- */
+  function renderSync() {
+    const SY = window.SYNC; if (!SY || !$('#syncState')) return;
+    const c = SY.config();
+    if (document.activeElement !== $('#syncUrl')) $('#syncUrl').value = c.url;
+    if (document.activeElement !== $('#syncKey')) $('#syncKey').value = c.key;
+    const last = SY.lastSync();
+    $('#syncState').textContent = SY.enabled() ? '켜짐 · 데이터를 바꾸거나 앱을 열 때 자동 동기화' + (last ? ' · 마지막 ' + last.slice(0, 16).replace('T', ' ') + ' (UTC)' : '') : '꺼짐 · URL과 키를 저장하면 켜집니다';
+  }
+  async function syncAction(kind) {
+    const SY = window.SYNC;
+    try {
+      if (kind === 'save') {
+        SY.setConfig($('#syncUrl').value, $('#syncKey').value.trim());
+        renderSync();
+        if (!SY.enabled()) { showToast('동기화를 껐습니다'); return; }
+        await SY.push(); showToast('저장하고 동기화했습니다');
+      } else if (kind === 'now') { const r = await SY.push(); showToast('동기화 완료 · 일정 ' + (r.events ?? '-') + '건'); }
+      else if (kind === 'test') { await SY.testNotify(); showToast('텔레그램으로 테스트 알림을 보냈습니다'); }
+      else if (kind === 'ics') {
+        const url = await SY.icsUrl();
+        try { await navigator.clipboard.writeText(url); showToast('구독 URL을 복사했습니다. 구글 캘린더 → 다른 캘린더 + → URL로 추가'); }
+        catch (e) { window.prompt('아래 URL을 복사하세요', url); }
+      }
+    } catch (e) { showToast(e.message || '동기화 실패', 'err'); }
+    renderSync();
+  }
+
   /* ---------- 설정 ---------- */
   function renderSettings() {
+    renderSync();
     const s = DB.settings();
     $('#geminiKey').value = s.geminiKey || '';
     $('#geminiModel').value = s.geminiModel || 'gemini-3.1-flash-lite';
@@ -678,7 +712,7 @@
     return `<div class="form-grid">
       <label class="field"><span>날짜</span><input type="date" id="ff_date" value="${esc(rec.date || C.todayISO())}"></label>
       ${meterField('ff_odo', rec)}
-      <label class="field full"><span>주유소</span><input type="text" id="ff_station" value="${esc(rec.station || '')}" placeholder="예: 송산주유소"></label>
+      <label class="field full"><span>주유소</span><input type="text" id="ff_station" value="${esc(rec.station || '')}" placeholder="예: 예시주유소"></label>
       <label class="field"><span>단가(원/L)</span><input type="number" id="ff_unit" value="${rec.unitPrice || ''}" placeholder="1816"></label>
       <label class="field"><span>수량(L)</span><input type="number" step="0.001" id="ff_liters" value="${rec.liters || ''}" placeholder="33.04"></label>
       <label class="field"><span>금액(원)</span><input type="number" id="ff_amount" value="${rec.amount || ''}" placeholder="60000"></label>
@@ -925,8 +959,8 @@
 
   /* ================= AI 빠른 입력 ================= */
   const SAMPLES = [
-    '[삼성카드] 60,000원 승인 송산주유소 11/19 일시불',
-    '11/19 1816원 6만원 141545km 송산주유소',
+    '[삼성카드] 60,000원 승인 예시주유소 11/19 일시불',
+    '11/19 1816원 6만원 140311km 예시주유소',
     '10/26 레이 브레이크 디스크 교환 421344원 서부산서비스 기아오토큐',
     '엔진오일 교환 8만원 141000km 카센터'
   ];
@@ -943,7 +977,7 @@
     const hasKey = !!AI.geminiKey();
     openSheet('🤖 AI 빠른 입력', `
       <p class="tiny muted" style="margin-top:0">카드 결제 문자, 메모를 붙여넣거나 영수증 사진을 첨부하세요. 이 폰 안에서 바로 분석합니다.${hasKey ? '' : ' 사진 자동 읽기는 설정에서 Gemini 키를 넣으면 켜집니다.'}</p>
-      <textarea id="qiText" placeholder="예) [삼성카드] 60,000원 승인 송산주유소 11/19&#10;예) 11/19 1816원 6만원 141545km&#10;예) 10/26 브레이크 패드 교환 53350원 오토큐">${esc(prefill || '')}</textarea>
+      <textarea id="qiText" placeholder="예) [삼성카드] 60,000원 승인 예시주유소 11/19&#10;예) 11/19 1816원 6만원 140311km&#10;예) 10/26 브레이크 패드 교환 53350원 오토큐">${esc(prefill || '')}</textarea>
       <div class="chips" style="margin-top:8px">
         <button class="chip" data-act="qi-sample">예시 넣기</button>
         <button class="chip" data-act="qi-photo">📷 사진 첨부</button>
@@ -1251,7 +1285,7 @@
   }
 
   /* ================= AI 비서 (앱 컨트롤) ================= */
-  const AGENT_SUGGEST = ['이번 달 세 대에 얼마 썼어?', '레이 브레이크 이력 보여줘', '남은 일정 알려줘', '정보 저장소 열어줘', '주유 탭 열어줘', '11/28 5만원 송산주유소 주유 넣어줘', '엔진오일 교환 8만원 오토큐 정비 등록', '엑셀 내보내줘', '콜로라도로 바꿔줘', '연비 어때?'];
+  const AGENT_SUGGEST = ['이번 달 세 대에 얼마 썼어?', '레이 브레이크 이력 보여줘', '남은 일정 알려줘', '정보 저장소 열어줘', '주유 탭 열어줘', '11/28 5만원 예시주유소 주유 넣어줘', '엔진오일 교환 8만원 오토큐 정비 등록', '엑셀 내보내줘', '콜로라도로 바꿔줘', '연비 어때?'];
 
   function openAgent() {
     $('#agentWrap').hidden = false;
@@ -1261,7 +1295,7 @@
     if (!S.agentChat.length) {
       S.agentChat.push({
         role: 'a',
-        text: '차량 자료를 찾아 답하고, 완료한 일정은 앱에 바로 기록합니다. 실제 결제는 하지 않습니다.\n\n예) "콜로라도 환경개선부담금 납부했어"\n예) "저장소에 어떤 자료가 있어?"\n예) "주유 탭 열어줘"\n예) "11/28 5만원 송산주유소 주유 넣어줘"\n예) "엔진오일 교환 8만원 오토큐 정비 등록"\n예) "엑셀 내보내줘" · "설명서에서 공기압 찾아줘"' + (AI.geminiKey() ? '\n\n확실한 명령은 폰 안에서 즉시 처리하고, 애매한 말만 Gemini가 이해합니다. Gemini가 처리한 표현은 학습해 둡니다.' : '\n\n지금은 오프라인 엔진으로 동작합니다. 설정에서 Gemini 키를 넣으면 애매한 말도 이해하고, 배운 표현은 다음부터 스스로 처리합니다.')
+        text: '차량 자료를 찾아 답하고, 완료한 일정은 앱에 바로 기록합니다. 실제 결제는 하지 않습니다.\n\n예) "콜로라도 환경개선부담금 납부했어"\n예) "저장소에 어떤 자료가 있어?"\n예) "주유 탭 열어줘"\n예) "11/28 5만원 예시주유소 주유 넣어줘"\n예) "엔진오일 교환 8만원 오토큐 정비 등록"\n예) "엑셀 내보내줘" · "설명서에서 공기압 찾아줘"' + (AI.geminiKey() ? '\n\n확실한 명령은 폰 안에서 즉시 처리하고, 애매한 말만 Gemini가 이해합니다. Gemini가 처리한 표현은 학습해 둡니다.' : '\n\n지금은 오프라인 엔진으로 동작합니다. 설정에서 Gemini 키를 넣으면 애매한 말도 이해하고, 배운 표현은 다음부터 스스로 처리합니다.')
       });
     }
     renderAgentLog();

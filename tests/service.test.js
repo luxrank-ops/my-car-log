@@ -39,12 +39,12 @@ test('연식/엔진별 통상·가혹, 작업 종류와 조건부 기준 분리,
 });
 
 test('거리만 먼저, 동일 거리 포함, 1km 전 미도래 / 기간만 먼저 / 두 기준 동시', async () => {
-  await base(ray, oil, '2026-11-15', 126546);
+  await base(ray, oil, '2026-11-15', 125312);
   assert.ok(!SERVICE.reached(row(ray))); assert.equal(row(ray).remainKm, 1);
-  const f = point(ray, today, 141546); assert.deepEqual(row(ray).reasons, ['거리']); assert.equal(row(ray).status, 'due');
+  const f = point(ray, today, 140312); assert.deepEqual(row(ray).reasons, ['거리']); assert.equal(row(ray).status, 'due');
   DB.updateFuel(f.id, { odometer: 141547 }); assert.equal(row(ray).status, 'overdue');
-  await base(ray, oil, '2025-11-29', 141545); assert.deepEqual(row(ray).reasons, ['기간']); assert.equal(row(ray).status, 'due');
-  await base(ray, oil, '2025-11-28', 141545); assert.equal(row(ray).status, 'overdue'); assert.ok(row(ray).remainKm > 0);
+  await base(ray, oil, '2025-11-29', 140311); assert.deepEqual(row(ray).reasons, ['기간']); assert.equal(row(ray).status, 'due');
+  await base(ray, oil, '2025-11-28', 140311); assert.equal(row(ray).status, 'overdue'); assert.ok(row(ray).remainKm > 0);
   await base(ray, oil, '2025-11-29', 126547); assert.deepEqual(row(ray).reasons, ['거리','기간']);
   assert.equal(SERVICE.fleetDue().filter(r => r.vehicleId === ray && r.id === oil).length, 1);
 });
@@ -64,10 +64,10 @@ test('말일·윤년 및 단일 축: 날짜만/거리만/0km, 음수·불가능�
 test('추정·오래된 값은 현재 실측으로 쓰지 않되 이미 확인된 도달이나 독립된 날짜를 숨기지 않음', async () => {
   await base(imp,'tire:rotate','2024-06-01',100000); assert.equal(row(imp,'tire:rotate').remainKm, null);
   const guessed = point(imp,today,200000,{ odometerEstimated: true }); assert.equal(row(imp,'tire:rotate').status, 'unknown');
-  await base(imp,'tire:rotate','2024-06-01',88769); assert.equal(row(imp,'tire:rotate').status, 'due'); assert.equal(row(imp,'tire:rotate').asOf,'2025-10-14');
+  await base(imp,'tire:rotate','2024-06-01',87535); assert.equal(row(imp,'tire:rotate').status, 'due'); assert.equal(row(imp,'tire:rotate').asOf,'2025-10-14');
   await base(imp,oil,'2025-11-29',null); assert.equal(row(imp).status, 'due'); assert.deepEqual(row(imp).reasons,['기간']);
   DB.updateFuel(guessed.id, { odometer: 117000, odometerEstimated: false }); assert.equal(row(imp,'tire:rotate').asOf,null);
-  DB.removeFuel(guessed.id); assert.equal(DB.vehicle(imp).odometer, 100769); assert.equal(DB.vehicle(imp).odometerStale, true);
+  DB.removeFuel(guessed.id); assert.equal(DB.vehicle(imp).odometer, 99535); assert.equal(DB.vehicle(imp).odometerStale, true);
 });
 
 test('정비 이력 시간순 재산정: 과거 추가·동일일 역순·날짜/항목 수정·삭제 및 점검≠교체', () => {
@@ -82,7 +82,7 @@ test('정비 이력 시간순 재산정: 과거 추가·동일일 역순·날짜
   DB.removeMaint(recent.id); assert.equal(row(ray).status,'unknown');
   const pad = work(col,'brake_pad',today,56000); assert.equal(row(col,'brake_pad:inspect').baseId,null);
   DB.updateMaint(pad.id,{ serviceAction: 'inspect' }); assert.equal(row(col,'brake_pad:inspect').baseId,pad.id);
-  assert.equal(DB.vehicle(col).odometer,56000); DB.removeMaint(pad.id); assert.equal(DB.vehicle(col).odometer,54723);
+  assert.equal(DB.vehicle(col).odometer,56000); DB.removeMaint(pad.id); assert.equal(DB.vehicle(col).odometer,53489);
   assert.throws(() => DB.addMaint({vehicleId:'없음'})); assert.throws(() => DB.updateMaint(noKm.id,{vehicleId:imp}));
 });
 
@@ -100,7 +100,7 @@ test('작업지시서: 다음 목표가 설명서 주기를 연장하지 않으�
 test('OLM의 세 상태: 무표시·메시지부터 1,000km·실수 리셋 시 직전 정비부터 5,000km. 연간 상한은 독립', async () => {
   const m = work(col,'engine_oil','2026-11-01',50000); assert.equal(row(col).nextKm,null);
   await DB.setOilWarning(col,{date:'2026-11-23',km:55100}); assert.equal(row(col).remainKm,1000);
-  await DB.setOilWarning(col,{date:'2026-11-22',km:54723}); assert.equal(row(col).status,'due'); assert.equal(row(col).nextKm,55723);
+  await DB.setOilWarning(col,{date:'2026-11-22',km:53489}); assert.equal(row(col).status,'due'); assert.equal(row(col).nextKm,54489);
   point(col,today,55724); assert.equal(row(col).status,'overdue'); assert.deepEqual(row(col).reasons,['거리','계기판 교환 메시지']);
   const current = work(col,'engine_oil',today,55724); assert.equal(row(col).warning,false); assert.equal(row(col).nextKm,null);
   await DB.setOilWarning(col,{date:today,km:55724}); assert.equal(row(col).warning,true);
@@ -111,20 +111,20 @@ test('OLM의 세 상태: 무표시·메시지부터 1,000km·실수 리셋 시 �
   assert.equal(row(imp).warning,false); assert.equal(row(col).baseId,m.id);
   await DB.setOilWarning(imp,{date:'2026-11-22',type:'reset'}); await base(imp,oil,null,97000);
   assert.equal(row(imp).reset,true); assert.equal(row(imp).nextKm,102000); // 입력일≠작업일
-  await DB.setOilWarning(imp,{date:'2026-11-22',km:100769}); await base(imp,oil,null,96000);
+  await DB.setOilWarning(imp,{date:'2026-11-22',km:99535}); await base(imp,oil,null,96000);
   assert.equal(row(imp).warning,true); work(imp,'engine_oil',today,101000); assert.equal(row(imp).warning,false);
 });
 
 test('사용자 설명서의 최초 및 반복 주기, 제조사 주기 공존, CRUD·차량 격리·백업·복원', async () => {
   const cfg = { item:'engine_oil', action:'replace', km:20000, months:18, firstKm:1000, firstMonths:3, source };
   await DB.saveServiceRule(ray,cfg); const id = DB.schedules(ray)[0].id, uid = 'user:'+id;
-  await base(ray,uid,'2026-11-01',140545,true);
-  assert.equal(row(ray,uid).nextKm,141545); assert.equal(row(ray,uid).nextDate,'2027-02-01'); assert.equal(row(ray,uid).status,'due');
-  assert.equal(row(ray).nextKm,155545); assert.equal(row(ray).origin,'manual'); assert.equal(row(col,uid),undefined);
-  work(ray,'engine_oil',today,141545); assert.equal(row(ray,uid).first,false); assert.equal(row(ray,uid).nextKm,161545);
-  await DB.saveServiceRule(ray,{...cfg,km:5000},id); assert.equal(row(ray,uid).nextKm,146545);
+  await base(ray,uid,'2026-11-01',139311,true);
+  assert.equal(row(ray,uid).nextKm,140311); assert.equal(row(ray,uid).nextDate,'2027-02-01'); assert.equal(row(ray,uid).status,'due');
+  assert.equal(row(ray).nextKm,154311); assert.equal(row(ray).origin,'manual'); assert.equal(row(col,uid),undefined);
+  work(ray,'engine_oil',today,140311); assert.equal(row(ray,uid).first,false); assert.equal(row(ray,uid).nextKm,160311);
+  await DB.saveServiceRule(ray,{...cfg,km:5000},id); assert.equal(row(ray,uid).nextKm,145311);
   await assert.rejects(DB.saveServiceRule(col,null,id)); await assert.rejects(DB.saveServiceRule(ray,cfg)); await assert.rejects(DB.saveServiceRule(ray,{...cfg,months:-1},id));
-  const backup=DB.exportJSON(); await DB.reset(); await DB.importJSON(backup); await DB.init(); assert.equal(row(ray,uid).nextKm,146545);
+  const backup=DB.exportJSON(); await DB.reset(); await DB.importJSON(backup); await DB.init(); assert.equal(row(ray,uid).nextKm,145311);
   await DB.saveServiceRule(ray,null,id); assert.equal(row(ray,uid),undefined); assert.ok(row(ray));
 });
 
@@ -133,7 +133,7 @@ test('v5 이관은 확실한 시드 사양만 매칭하고 오래된 일반 주�
   Object.assign(b.data.vehicles[0], {odometer: 999999, odometerDate: today, odometerSource: '정비 기록에서 갱신', meterBase: null});
   b.data.vehicles[1].engine='사양 변경'; b.data.schedules.push({vehicleId:ray,item:'engine_oil',km:10000,months:12,lastKm:1,lastDate:'2000-01-01'});
   await DB.importJSON(b); assert.deepEqual([DB.vehicle(ray).serviceProfile,DB.vehicle(col).serviceProfile],['ray','']);
-  assert.equal(row(ray).status,'unknown'); assert.equal(DB.schedules(ray)[0].lastKm,1); assert.equal(DB.vehicle(ray).odometer,141141); // 독립 계기판도 유실된 백업: 남은 최신 실측 주유에서 복구 assert.deepEqual(SERVICE.rows(col),[]);
+  assert.equal(row(ray).status,'unknown'); assert.equal(DB.schedules(ray)[0].lastKm,1); assert.equal(DB.vehicle(ray).odometer,139907); // 독립 계기판도 유실된 백업: 남은 최신 실측 주유에서 복구 assert.deepEqual(SERVICE.rows(col),[]);
 });
 
 test('빠른 입력/비서의 추정 km·작업 보존, 미션/트랜스퍼를 엔진오일/디퍼 교환으로 오인하지 않는다', async () => {
@@ -145,7 +145,7 @@ test('빠른 입력/비서의 추정 km·작업 보존, 미션/트랜스퍼를 �
   assert.equal(PARSER.parse('엔진오일 교체 약 155000km 8만원',ctx).odometerGuess,true);
   const a = (await AGENT.handle('엔진오일 교환 9만원 141999 기록해줘',ctx)).actions[0];
   assert.equal(a.odometerEstimated,true); assert.equal(a.serviceAction,'replace');
-  const x=DB.addMaint({...a,date:today,itemKey:'engine_oil'}); assert.equal(row(ray).baseId,x.id); assert.equal(row(ray).lastKm,null); assert.equal(DB.vehicle(ray).odometer,141545);
+  const x=DB.addMaint({...a,date:today,itemKey:'engine_oil'}); assert.equal(row(ray).baseId,x.id); assert.equal(row(ray).lastKm,null); assert.equal(DB.vehicle(ray).odometer,140311);
   for (const item of ['엔진오일 교체 예정','패드 교체 안 함','변속기 점검 필요','와이퍼','오일 미교환']) assert.equal(SERVICE.actionOf({item}),'');
 });
 

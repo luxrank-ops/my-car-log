@@ -26,20 +26,20 @@ test('현지 달력의 일요일 시작·4/5/6주·윤년·연말 경계, 잘못
 
 test('원장 월 투영: 오래된 이력·실부담/자료 부족·보증 묶음·보험·검사, 조회로 원본/지출을 만들지 않음', () => {
   const before = state();
-  assert.equal(on('2017-03-17', 'impala')[0].id, 'm_imp_1703');
-  assert.doesNotMatch(on('2017-03-17', 'impala')[0].note, /0원/);
-  assert.match(on('2025-11-13', 'colorado')[0].note, /500,000원/);
+  assert.equal(on('2017-03-03', 'impala')[0].id, 'm_imp_1703');
+  assert.doesNotMatch(on('2017-03-03', 'impala')[0].note, /0원/);
+  assert.match(on('2025-11-03', 'colorado')[0].note, /500,000원/);
   assert.equal(on('2026-10-26', 'ray').filter(e => e.group === 'maint').length, 4);
   const nov = entries('2026-11', 'ray'); assert.equal(nov.filter(e => e.group === 'fuel').length, 2);
   assert.match(nov.find(e => e.origin === 'warranty').title, /4건/); assert.ok(!AI.dues('ray').some(d => d.kind === 'warranty'));
-  assert.equal(on('2026-12-27', 'ray')[0].origin, 'inspection'); assert.deepEqual(on('2026-12-27', 'colorado'), []);
-  assert.deepEqual(on('2027-03-24').map(e => e.vehicleId).sort(), ['colorado','ray']);
-  assert.ok(on('2027-03-24').every(e => e.virtual)); assert.deepEqual(entries('2026-11','없는 차량'), []);
+  assert.equal(on('2027-01-15', 'ray')[0].origin, 'inspection'); assert.deepEqual(on('2027-01-15', 'colorado'), []);
+  assert.deepEqual(on('2027-05-01').map(e => e.vehicleId).sort(), ['colorado','ray']);
+  assert.ok(on('2027-05-01').every(e => e.virtual)); assert.deepEqual(entries('2026-11','없는 차량'), []);
   assert.deepEqual(DB.getState(), before);
 });
 
 test('보험 가상 일정은 자료 연결 뒤 중복 없음. 동명 내 일정이나 다른 차량의 완료가 보험 만기를 숨기지 않음', async () => {
-  const date = '2027-03-24', vid = 'ray', p = BOOK.policyDeadline(DB.vehicle(vid));
+  const date = '2027-05-01', vid = 'ray', p = BOOK.policyDeadline(DB.vehicle(vid));
   const r = await DB.saveAppointment(vid, { title: p.title, due: date });
   assert.equal(on(date, vid).length, 2); assert.equal(on(date, vid).filter(e => e.tag === '보험 만기').length, 1);
   assert.equal(AI.dues(vid).some(d => d.id === r.id), false); // 먼 일반 일정은 홈의 60일 창 밖

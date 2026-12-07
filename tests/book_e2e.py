@@ -28,7 +28,7 @@ def run(browser, url):
         return msg
 
     p.click('#homeLibrary button'); p.click('#sheetFoot [data-act="lib-edit"]')
-    notice = '91머4445 환경개선부담금 고지서\n발행일 2026-11-02 · 납부기한 2026-11-30 · 납부 금액 12,520원'
+    notice = '34나5678 환경개선부담금 고지서\n발행일 2026-11-02 · 납부기한 2026-11-30 · 납부 금액 12,520원'
     p.set_input_files('#docFile', {'name': '부담금.txt', 'mimeType': 'text/plain', 'buffer': notice.encode()})
     expect(p.locator('#docPreview')).to_contain_text('콜로라도'); expect(p.locator('#docVehicle')).to_have_value('')
     p.select_option('#docVehicle', 'colorado'); p.click('#docSave')
@@ -62,18 +62,18 @@ def run(browser, url):
     expect(p.locator('.book-summary')).to_contain_text('531,344원'); close()
     print('PASS 두 비서·다른 차량 귀속·영수증 원본 연결·전월 정산·독립 주차 지출', flush=True)
 
-    history = ask('레이 브레이크 이력 보여줘', 'BK0420-2026-3-005334', False)
+    history = ask('레이 브레이크 이력 보여줘', 'EX-0000-0000-000001', False)
     history.locator('[data-act="book-history"]').click(); expect(p.locator('#servicePaper section')).to_have_count(4)
-    expect(p.locator('#servicePaper')).not_to_contain_text('26라2388'); expect(p.locator('#servicePaper')).not_to_contain_text('발전기')
+    expect(p.locator('#servicePaper')).not_to_contain_text('12가3456'); expect(p.locator('#servicePaper')).not_to_contain_text('발전기')
     p.evaluate('window.print = () => { window.printRequested = true; }'); p.click('#histPrint'); assert p.evaluate('window.printRequested')
     p.emulate_media(media='print'); expect(p.locator('#historyPrint')).to_be_visible(); expect(p.locator('#app')).not_to_be_visible(); expect(p.locator('#sheet')).not_to_be_visible()
-    printed = p.locator('body').inner_text(); assert '2026-11-25' in printed and '140,895km' in printed and '콜로라도' not in printed and '무상수리' not in printed
+    printed = p.locator('body').inner_text(); assert '2026-11-25' in printed and '139,661km' in printed and '콜로라도' not in printed and '무상수리' not in printed
     assert p.pdf(format='A4').startswith(b'%PDF-'); p.emulate_media(media='screen'); close()
     assert p.locator('#historyPrint article').count() == 0; print('PASS 정비소용 관련 4항목만 표시·인쇄 매체 격리·PDF 렌더링', flush=True)
 
     car('impala'); tab('fuel'); p.click('#fuelSummary [data-act="add-fuel"]'); p.fill('#ff_date', '2026-11-03')
     p.fill('#ff_odo', '101000'); p.fill('#ff_liters', '5'); p.fill('#ff_amount', '10000'); p.select_option('#ff_fill', 'full'); p.click('[data-act="save-fuel"]')
-    p.click('#quickBoxFuel [data-act="quick"]'); p.fill('#qiText', '11/10 임팔라 부분 주유 10L 2만원 송산주유소'); p.click('[data-act="qi-analyze"]')
+    p.click('#quickBoxFuel [data-act="quick"]'); p.fill('#qiText', '11/10 임팔라 부분 주유 10L 2만원 예시주유소'); p.click('[data-act="qi-analyze"]')
     expect(p.locator('#ff_fill')).to_have_value('partial'); p.click('[data-act="qi-save"]')
     p.click('#agentFab'); p.fill('#agentInput', '11/24 임팔라 주유 20L 4만원 101360km 등록'); p.press('#agentInput', 'Enter')
     expect(p.locator('.acard select')).to_have_value('unknown'); p.select_option('.acard select', 'full'); p.click('[data-act="agent-ok"]'); p.click('#agentClose')

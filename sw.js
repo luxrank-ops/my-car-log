@@ -1,5 +1,5 @@
 /* sw.js — 오프라인 100% 동작 (앱 셸 캐시 우선) */
-const VERSION = 'car-log-v1.7.0';
+const VERSION = 'car-log-v1.8.0';
 const CORE_ASSETS = [
   './',
   './index.html',
@@ -23,6 +23,7 @@ const CORE_ASSETS = [
   './js/book-ui.js',
   './js/service-ui.js',
   './js/calendar-ui.js',
+  './js/sync.js',
   './js/app.js',
   './vendor/xlsx.full.min.js',
   './manifest.json',

@@ -1,0 +1,50 @@
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  unit:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Node 단위 테스트 (앱 + Worker)
+        run: node --test tests/*.test.js tests/*.test.mjs
+
+  e2e:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    env:
+      TZ: Asia/Seoul
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Playwright 설치
+        run: |
+          pip install playwright openpyxl
+          python -m playwright install --with-deps chromium
+      - name: E2E
+        run: |
+          set -e
+          cd tests
+          for t in e2e.py book_e2e.py calendar_e2e.py library_e2e.py service_e2e.py subpath_check.py; do
+            echo "::group::$t"
+            python "$t"
+            echo "::endgroup::"
+          done

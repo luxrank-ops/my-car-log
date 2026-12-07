@@ -70,14 +70,14 @@ def main():
         state = page.evaluate('() => JSON.parse(JSON.stringify(DB.getState()))')
         check('차량 3대 시드', len(state['vehicles']) == 3, [v['plate'] for v in state['vehicles']])
         plates = [v['plate'] for v in state['vehicles']]
-        check('번호판 26라2388/91머4445/25거0986', plates == ['26라2388', '91머4445', '25거0986'], plates)
+        check('번호판 12가3456/34나5678/56다7890', plates == ['12가3456', '34나5678', '56다7890'], plates)
         ray = [v for v in state['vehicles'] if v['id'] == 'ray'][0]
-        check('레이 주행거리 141,545km', ray['odometer'] == 141545, ray['odometer'])
-        check('레이 검사 만료 2026-12-27', ray['inspectionEnd'] == '2026-12-27', ray['inspectionEnd'])
+        check('레이 주행거리 140,311km', ray['odometer'] == 140311, ray['odometer'])
+        check('레이 검사 만료 2027-01-15', ray['inspectionEnd'] == '2027-01-15', ray['inspectionEnd'])
         col = [v for v in state['vehicles'] if v['id'] == 'colorado'][0]
-        check('콜로라도 54,723km / 2027-03-09', col['odometer'] == 54723 and col['inspectionEnd'] == '2027-03-09')
+        check('콜로라도 53,489km / 2027-04-20', col['odometer'] == 53489 and col['inspectionEnd'] == '2027-04-20')
         imp = [v for v in state['vehicles'] if v['id'] == 'impala'][0]
-        check('임팔라 100,769km / 2027-12-15', imp['odometer'] == 100769 and imp['inspectionEnd'] == '2027-12-15')
+        check('임팔라 99,535km / 2027-10-20', imp['odometer'] == 99535 and imp['inspectionEnd'] == '2027-10-20')
         fuels = [f for f in state['fuelLogs'] if f['vehicleId'] == 'ray']
         check('레이 주유 8건', len(fuels) == 8, len(fuels))
         tot = sum(f['amount'] for f in fuels)
@@ -107,7 +107,7 @@ def main():
         print('\n[3] AI 빠른 입력 (카드 문자 파서)', flush=True)
         page.click('[data-act="quick"]:visible')
         page.wait_for_selector('#qiText')
-        page.fill('#qiText', '[삼성카드] 60,000원 승인 송산주유소 11/19 일시불')
+        page.fill('#qiText', '[삼성카드] 60,000원 승인 예시주유소 11/19 일시불')
         page.click('[data-act="qi-analyze"]')
         page.wait_for_selector('#qiResult .form-grid', timeout=5000)
         vals = page.evaluate('''() => ({
@@ -118,7 +118,7 @@ def main():
             liters: document.querySelector('#ff_liters').value
         })''')
         check('문자: 날짜 2026-11-19', vals['date'] == '2026-11-19', vals['date'])
-        check('문자: 주유소 송산주유소', '송산' in vals['station'], vals['station'])
+        check('문자: 주유소 예시주유소', '예시' in vals['station'], vals['station'])
         check('문자: 금액 60000', vals['amount'] == '60000', vals['amount'])
         page.screenshot(path=os.path.join(SHOT_DIR, '02_quick_parse.png'), full_page=True)
         page.click('#sheetPanel .sheet-head [data-close]')
@@ -147,7 +147,7 @@ def main():
         page.wait_for_selector('#qiPhotoStrip .qphoto img', timeout=5000)
         check('첨부 사진 썸네일 표시', page.evaluate('() => document.querySelectorAll("#qiPhotoStrip .qphoto").length') == 1)
         # Gemini 키가 없으므로 OCR 없이 텍스트를 직접 넣어 분석
-        page.fill('#qiText', '11/21 1820원 5만원 141600km 송산주유소')
+        page.fill('#qiText', '11/21 1820원 5만원 141600km 예시주유소')
         page.click('[data-act="qi-analyze"]')
         page.wait_for_selector('#qiResult .form-grid')
         head_txt = page.inner_text('#qiResult')
@@ -198,7 +198,7 @@ def main():
         before = page.evaluate('() => DB.getState().fuelLogs.length')
         page.click('[data-act="quick"]:visible')
         page.wait_for_selector('#qiText')
-        page.fill('#qiText', '11/20 1819원 6만원 141545km 생곡 GS칼텍스')
+        page.fill('#qiText', '11/20 1819원 6만원 140311km 생곡 GS칼텍스')
         page.click('[data-act="qi-analyze"]')
         page.wait_for_selector('#qiResult .form-grid')
         vals2 = page.evaluate('''() => ({
@@ -212,7 +212,7 @@ def main():
         check('메모: 단가 1819', vals2['unit'] == '1819', vals2['unit'])
         check('메모: 금액 60000(6만원)', vals2['amount'] == '60000', vals2['amount'])
         check('메모: 수량 자동계산 32.985', abs(float(vals2['liters']) - 32.985) < 0.01, vals2['liters'])
-        check('메모: 주행거리 141545', vals2['odo'] == '141545', vals2['odo'])
+        check('메모: 주행거리 140311', vals2['odo'] == '140311', vals2['odo'])
         page.click('[data-act="qi-save"]')
         page.wait_for_timeout(500)
         after = page.evaluate('() => DB.getState().fuelLogs.length')
@@ -233,19 +233,19 @@ def main():
         check('레이 설명서 항목과 명세서 권장 구분 표시', '설명서 점검·교체' in cons and '엔진오일' in cons and '브레이크액' in cons and page.locator('[data-key="order:brake_fluid:replace"]').count() == 1, cons[:200].replace('\n', ' '))
         prog = page.evaluate('() => AI.consumables("ray")')
         bf = [c for c in prog if c['item'] == 'brake_fluid'][0]
-        check('브레이크액 마지막 교환 140,895km 반영', bf['lastKm'] == 140895 and bf['status'] in ('ok', 'soon', 'overdue'), f"{bf['lastKm']} {bf['status']}")
+        check('브레이크액 마지막 교환 139,661km 반영', bf['lastKm'] == 139661 and bf['status'] in ('ok', 'soon', 'overdue'), f"{bf['lastKm']} {bf['status']}")
         check('브레이크 진행률 계산됨', bf['progress'] is not None and bf['progress'] >= 0, bf['progress'])
         page.screenshot(path=os.path.join(SHOT_DIR, '04_maint.png'), full_page=True)
 
         print('\n[6] 정비 기록 자동 추가 (소모품 주기 갱신)', flush=True)
         page.evaluate('''() => {
             DB.addMaint({vehicleId:'ray', date:'2026-11-20', item:'엔진오일 교환', itemKey:'engine_oil',
-                         odometer:141545, shop:'테스트 오토큐', parts:40000, labor:15000, vat:5500, total:60500});
+                         odometer:140311, shop:'테스트 오토큐', parts:40000, labor:15000, vat:5500, total:60500});
             APP.S.tab='maint'; APP.renderAll();
         }''')
         page.wait_for_timeout(300)
         oil = page.evaluate('() => AI.consumables("ray").find(c=>c.item==="engine_oil")')
-        check('엔진오일 주기 자동 갱신(lastKm)', oil['lastKm'] == 141545 and oil['lastDate'] == '2026-11-20', oil)
+        check('엔진오일 주기 자동 갱신(lastKm)', oil['lastKm'] == 140311 and oil['lastDate'] == '2026-11-20', oil)
         check('엔진오일 진행률 0%대로', oil['progress'] is not None and oil['progress'] < 0.05, oil['progress'])
 
         print('\n[7] 설명서 검색 + AI 비서', flush=True)
@@ -314,7 +314,7 @@ def main():
         check('말로 탭 이동 실행', page.evaluate('() => APP.S.tab') == 'fuel')
         check('이동 후 패널 자동 닫힘', page.is_hidden('#agentWrap'))
         page.click('#agentFab')
-        page.fill('#agentInput', '11/28 5만원 송산주유소 주유 넣어줘')
+        page.fill('#agentInput', '11/28 5만원 예시주유소 주유 넣어줘')
         page.click('#agentForm button[type="submit"]')
         page.wait_for_selector('#agentLog .acard')
         check('기록 등록 확인 카드', '주유 기록 등록' in page.inner_text('#agentLog') and '50,000' in page.inner_text('#agentLog'))
@@ -393,14 +393,14 @@ def main():
         check('정비기록 5건 이상', ws3.max_row - 1 >= 5, ws3.max_row - 1)
         ws4 = wb['차량정보']
         vals4 = [str(c.value) for row in ws4.iter_rows() for c in row if c.value]
-        check('차량정보에 차대번호', any('KNAC**********2450' in v for v in vals4))
+        check('차량정보에 차대번호', any('KNAC**********0001' in v for v in vals4))
         check('차량정보에 콜로라도 제원', any('95kW' in v or '3.6' in v for v in vals4) or any('3.6L V6' in v for v in vals4))
         ws1 = wb['전체요약']
         by_plate = {row[0]: row for row in ws1.iter_rows(values_only=True) if row and row[0]}
-        ray_row = by_plate.get('26라2388')
+        ray_row = by_plate.get('12가3456')
         check('전체요약 레이 행', bool(ray_row), list(by_plate.keys())[:3])
         check('전체요약 레이 누적주유비=주유기록합', ray_row and int(ray_row[6]) == int(sum(
-            r[6] for r in wb['주유기록'].iter_rows(min_row=2, values_only=True) if r[1] and r[1].startswith('26라2388'))),
+            r[6] for r in wb['주유기록'].iter_rows(min_row=2, values_only=True) if r[1] and r[1].startswith('12가3456'))),
             ray_row[6] if ray_row else None)
         check('전체요약 평균연비 공란', ray_row and ray_row[8] in (None, ''), ray_row[8] if ray_row else None)
 

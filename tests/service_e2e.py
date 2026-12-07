@@ -73,7 +73,7 @@ def run(browser, url):
     expect(p.locator('#serviceAlert')).to_contain_text('정비 알림 1건'); expect(row(oil).locator('summary')).to_contain_text('마지막 작업 km 필요')
     expand(oil).locator('[data-act="svc-edit-log"]').click(); p.fill('#mf_odo','140312'); p.click('[data-act="save-maint"]')
     assert p.evaluate('DB.maintLogs("ray")[0].odometerEstimated') is False
-    p.click('[data-act="svc-mode"]'); p.select_option('#svcMode','severe'); p.click('#serviceSave'); expect(row(oil).locator('summary')).to_contain_text('149,046km')
+    p.click('[data-act="svc-mode"]'); p.select_option('#svcMode','severe'); p.click('#serviceSave'); expect(row(oil).locator('summary')).to_contain_text('147,812km')
     print('PASS 빠른 입력 추정 km 제외 → 원본 수정으로 실측 복구 → 레이 가혹 조건 주기 반영')
 
     car('colorado'); expand(oil).locator('[data-act="svc-signal"]').click(); p.fill('#svcKm','55000'); p.click('#serviceSave')

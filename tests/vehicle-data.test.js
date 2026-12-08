@@ -39,7 +39,7 @@ test('자료 검색은 언급한 차량 안에서 긴 본문의 관련 구간과
     assert.equal(r.docRefs.length, 1); assert.ok(r.say.length < 550);
   }
   assert.deepEqual(LIBRARY.search('퓨즈 정격 전류는?', DB.vehicle('ray')), []);
-  assert.ok(AI.answer('보험 만기 언제야?', 'colorado').text.includes('2027.03.24'));
+  assert.ok(AI.answer('보험 만기 언제야?', 'colorado').text.includes('2027.05.01'));
   assert.equal(CORE.vehicleScope('콜로라도와 레이', DB.vehicles(), 'ray'), null);
   assert.equal(CORE.vehicleScope('99가1234 납부했어', DB.vehicles(), 'colorado'), null);
   assert.equal(CORE.vehicleScope('12만5000원', DB.vehicles(), 'ray').id, 'ray');
@@ -47,7 +47,7 @@ test('자료 검색은 언급한 차량 안에서 긴 본문의 관련 구간과
 
 test('실제 일정에 한 번만 반영: 근거·마감 보존, 브리핑/납부 답변 갱신, 별개 압류 일정 유지', async () => {
   const before = DB.fuelLogs('colorado').length;
-  const r = await AGENT.handle('91머4445 환경 개선 부담금 12,520원 납부 완료 했습니다', ctx('ray'));
+  const r = await AGENT.handle('34나5678 환경 개선 부담금 12,520원 납부 완료 했습니다', ctx('ray'));
   assert.equal(r.changed, true); assert.match(r.say, /압류 해제 확인/);
   const stamp = tax().completedAt;
   assert.ok(stamp); assert.equal(tax().due, '2026-11-30');

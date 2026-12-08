@@ -1,0 +1,9 @@
+{
+  "name": "my-car-log-sync",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "deploy": "wrangler deploy",
+    "dev": "wrangler dev"
+  }
+}

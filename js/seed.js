@@ -30,167 +30,167 @@
   const VEHICLES = [
     {
       id: 'ray', serviceProfile: 'ray',
-      plate: '26라2388',
+      plate: '12가3456',
       name: '레이',
       fullName: '기아 레이 VAN',
       year: 2012,
-      yearLabel: '2012년식(2013형 등록 2012-12-28)',
+      yearLabel: '2012년식(2013형 등록 2012-12-01)',
       engine: '카파 1.0 MPI 가솔린',
       transmission: '자동 4단',
       drive: 'FF(전륜)',
       fuel: '가솔린',
       tankL: 38,
-      vin: 'KNAC**********2450',
+      vin: 'KNAC**********0001',
       color: '#2b57e6',
       emoji: '🚙',
-      odometer: 141545,
+      odometer: 140311,
       odometerDate: '2026-11-21',
       odometerSource: '2026-11-21 본인 확인',
-      inspectionEnd: '2026-12-27',
-      inspectionWindow: '2026-09-28 ~ 2027-01-27',
+      inspectionEnd: '2027-01-15',
+      inspectionWindow: '2026-12-15 ~ 2027-02-15',
       insurance: {
-        company: 'KB손해보험', product: 'KB다이렉트 개인용', policy: '2026-***8027',
-        start: '2026-03-24', end: '2027-03-24', premium: 288430,
+        company: 'KB손해보험', product: 'KB다이렉트 개인용', policy: '0000-***0001',
+        start: '2026-05-01', end: '2027-05-01', premium: 300000,
         note: '기명 1인 · 자차 미가입'
       },
-      mileageDeal: { baseKm: 131848, note: '최초 131,848km (약 8개월 9,697km)' },
+      mileageDeal: { baseKm: 130614, note: '최초 130,614km (약 8개월 9,697km)' },
       manualUrl: 'https://www.kia.com/kr/customer-service/manual.html',
-      notes: '경차(1,000cc). 2018-06-05 트레일러 히치 튜닝 등록. 이전 10회.'
+      notes: '경차(1,000cc). 예시 데이터.'
     },
     {
       id: 'colorado', serviceProfile: 'colorado',
-      plate: '91머4445',
+      plate: '34나5678',
       name: '콜로라도',
       fullName: '쉐보레 콜로라도 3.6 Z71-X AWD',
       year: 2022,
-      yearLabel: '2022년식(등록 2022-03-10)',
+      yearLabel: '2022년식(등록 2022-03-01)',
       engine: '3.6L V6 직분사 가솔린(LGZ)',
       transmission: '자동 8단',
       drive: '4WD(AutoTrac 액티브 4x4)',
       fuel: '가솔린',
       tankL: 79.9,
-      vin: '1GCP**********4767',
+      vin: '1GCP**********0002',
       color: '#e07b18',
       emoji: '🛻',
-      odometer: 54723,
+      odometer: 53489,
       odometerDate: '2026-11-22',
       odometerSource: '2026-11-22 본인 확인',
       odometerStale: false,
-      inspectionEnd: '2027-03-09',
-      inspectionWindow: '2026-12-10 ~ 2027-04-09',
+      inspectionEnd: '2027-04-20',
+      inspectionWindow: '2027-03-20 ~ 2027-05-20',
       insurance: {
-        company: 'KB손해보험', product: 'KB다이렉트 업무용', policy: '2026-***8122',
-        start: '2026-03-24', end: '2027-03-24', premium: 477440,
+        company: 'KB손해보험', product: 'KB다이렉트 업무용', policy: '0000-***0002',
+        start: '2026-05-01', end: '2027-05-01', premium: 450000,
         note: '자차 2,583만원 · 기명 만48~58세'
       },
       mileageDeal: null,
       manualUrl: 'https://www.chevrolet.co.kr/owner-manuals/real-new-colorado',
-      notes: '화물·자가용. 2023-12-20 차체 너비·높이 변경 튜닝. 2025-11-13 자차 사고 수리.'
+      notes: '화물·자가용. 예시 데이터.'
     },
     {
       id: 'impala', serviceProfile: 'impala',
-      plate: '25거0986',
+      plate: '56다7890',
       name: '임팔라',
       fullName: '쉐보레 임팔라 2.5',
       year: 2015,
-      yearLabel: '2016년식(등록 2015-11-10)',
+      yearLabel: '2016년식(등록 2015-11-01)',
       engine: '2.5L L4 ECOTEC SIDI 가솔린',
       transmission: '자동 6단',
       drive: 'FF(전륜)',
       fuel: '가솔린',
       tankL: 70,
-      vin: '1G11**********2200',
+      vin: '1G11**********0003',
       color: '#7a53d6',
       emoji: '🚘',
-      odometer: 100769,
+      odometer: 99535,
       odometerDate: '2025-10-14',
       odometerSource: '2025-10-14 종합검사 시 기록',
       odometerStale: true,
-      inspectionEnd: '2027-12-15',
-      inspectionWindow: '2025-12-16 ~ 2027-12-15',
+      inspectionEnd: '2027-10-20',
+      inspectionWindow: '2025-10-21 ~ 2027-10-20',
       insurance: {
-        company: 'KB손해보험', product: 'KB다이렉트 개인용', policy: '2026-***2207',
-        start: null, end: null, premium: 315930,
+        company: 'KB손해보험', product: 'KB다이렉트 개인용', policy: '0000-***0003',
+        start: null, end: null, premium: 320000,
         note: '기명+지정 1인 · 자차 미가입 · 증권 기간 미확인'
       },
-      mileageDeal: { baseKm: 106288, note: '최초 106,288km' },
+      mileageDeal: { baseKm: 105054, note: '최초 105,054km' },
       manualUrl: 'https://www.chevrolet.co.kr/owner-manuals/impala',
       notes: '2,457cc / 199ps / 5,110×1,855×1,495mm / 공차 2,000kg(등록증) / 복합 10.5km/L. 조수석 감지센서 무상수리 통지(2020-06-05).'
     }
   ];
 
   const FUEL_LOGS = [
-    { id: 'f_ray_01', vehicleId: 'ray', date: '2026-08-26', odometer: 138772, station: '송산주유소', liters: 33.040, unitPrice: 1816, amount: 60000, note: '' },
-    { id: 'f_ray_02', vehicleId: 'ray', date: '2026-09-02', odometer: 139154, station: '송산주유소', liters: 27.533, unitPrice: 1816, amount: 50000, note: '' },
-    { id: 'f_ray_03', vehicleId: 'ray', date: '2026-09-11', odometer: 139498, station: '김해 동남주유소', liters: 33.973, unitPrice: 1825, amount: 62000, note: '' },
-    { id: 'f_ray_04', vehicleId: 'ray', date: '2026-09-22', odometer: 139943, station: '송산주유소', liters: 37.000, unitPrice: 1816, amount: 67192, note: '' },
-    { id: 'f_ray_05', vehicleId: 'ray', date: '2026-10-11', odometer: 140367, station: '송산주유소', liters: 27.533, unitPrice: 1816, amount: 50000, note: '' },
-    { id: 'f_ray_06', vehicleId: 'ray', date: '2026-10-21', odometer: 140716, station: '진해 신명주유소', liters: 32.103, unitPrice: 1869, amount: 60000, estimated: true, note: '수량은 금액÷단가 추정치' },
-    { id: 'f_ray_07', vehicleId: 'ray', date: '2026-11-05', odometer: 141141, station: '생곡 국제산단 GS', liters: 34.085, unitPrice: 1819, amount: 62000, note: '' },
-    { id: 'f_ray_08', vehicleId: 'ray', date: '2026-11-19', odometer: null, station: '', liters: 33.040, unitPrice: 1816, amount: 60000, estimated: true, note: '주행거리 미기록 · 2026-11-21 기준 141,545km' }
+    { id: 'f_ray_01', vehicleId: 'ray', date: '2026-08-26', odometer: 137538, station: '예시주유소', liters: 33.040, unitPrice: 1816, amount: 60000, note: '' },
+    { id: 'f_ray_02', vehicleId: 'ray', date: '2026-09-02', odometer: 137920, station: '예시주유소', liters: 27.533, unitPrice: 1816, amount: 50000, note: '' },
+    { id: 'f_ray_03', vehicleId: 'ray', date: '2026-09-11', odometer: 138264, station: 'B주유소', liters: 33.973, unitPrice: 1825, amount: 62000, note: '' },
+    { id: 'f_ray_04', vehicleId: 'ray', date: '2026-09-22', odometer: 138709, station: '예시주유소', liters: 37.000, unitPrice: 1816, amount: 67192, note: '' },
+    { id: 'f_ray_05', vehicleId: 'ray', date: '2026-10-11', odometer: 139133, station: '예시주유소', liters: 27.533, unitPrice: 1816, amount: 50000, note: '' },
+    { id: 'f_ray_06', vehicleId: 'ray', date: '2026-10-21', odometer: 139482, station: 'C주유소', liters: 32.103, unitPrice: 1869, amount: 60000, estimated: true, note: '수량은 금액÷단가 추정치' },
+    { id: 'f_ray_07', vehicleId: 'ray', date: '2026-11-05', odometer: 139907, station: 'D주유소 GS', liters: 34.085, unitPrice: 1819, amount: 62000, note: '' },
+    { id: 'f_ray_08', vehicleId: 'ray', date: '2026-11-19', odometer: null, station: '', liters: 33.040, unitPrice: 1816, amount: 60000, estimated: true, note: '주행거리 미기록 · 2026-11-21 기준 140,311km' }
   ];
 
   const MAINT_LOGS = [
-    /* 레이 2026-10-26 브레이크 정비 (총 421,344원 · 일련번호 BK0420-2026-3-005334) */
+    /* 레이 2026-10-26 브레이크 정비 (총 421,344원 · 일련번호 EX-0000-0000-000001) */
     {
       id: 'm_ray_2610_1', vehicleId: 'ray', date: '2026-10-26', item: '프론트 브레이크 디스크 양쪽 교환',
-      itemKey: 'brake_pad', odometer: 140895, shop: '서부산서비스 기아오토큐(송정)',
+      itemKey: 'brake_pad', odometer: 139661, shop: '기아오토큐 예시점',
       parts: 89600, labor: 53900, vat: 14350, total: 157850,
-      warrantyUntil: '2026-11-25', invoice: 'BK0420-2026-3-005334',
+      warrantyUntil: '2026-11-25', invoice: 'EX-0000-0000-000001',
       note: '디스크 2개'
     },
     {
       id: 'm_ray_2610_2', vehicleId: 'ray', date: '2026-10-26', item: '프론트 브레이크 패드 어셈블리 교환',
-      itemKey: 'brake_pad', odometer: 140895, shop: '서부산서비스 기아오토큐(송정)',
+      itemKey: 'brake_pad', odometer: 139661, shop: '기아오토큐 예시점',
       parts: 40800, labor: 7700, vat: 4850, total: 53350,
-      warrantyUntil: '2026-11-25', invoice: 'BK0420-2026-3-005334', note: '프론트'
+      warrantyUntil: '2026-11-25', invoice: 'EX-0000-0000-000001', note: '프론트'
     },
     {
       id: 'm_ray_2610_3', vehicleId: 'ray', date: '2026-10-26', item: '브레이크 오일(DOT-4 LV) 교환·에어빼기',
-      itemKey: 'brake_fluid', odometer: 140895, shop: '서부산서비스 기아오토큐(송정)',
+      itemKey: 'brake_fluid', odometer: 139661, shop: '기아오토큐 예시점',
       parts: 59400, labor: 29740, vat: 8914, total: 98054,
-      warrantyUntil: '2026-11-25', invoice: 'BK0420-2026-3-005334',
+      warrantyUntil: '2026-11-25', invoice: 'EX-0000-0000-000001',
       nextKm: 180000, nextDate: '2028-10-01', nextMonthOnly: true,
       note: '작업지시서 권장: 다음 교환 ~18만km / 2028-10'
     },
     {
       id: 'm_ray_2610_4', vehicleId: 'ray', date: '2026-10-26', item: '프론트 브레이크 좌측 캘리퍼 어셈블리 교환',
-      itemKey: 'brake_pad', odometer: 140895, shop: '서부산서비스 기아오토큐(송정)',
+      itemKey: 'brake_pad', odometer: 139661, shop: '기아오토큐 예시점',
       parts: 55700, labor: 46200, vat: 10190, total: 112090,
-      warrantyUntil: '2026-11-25', invoice: 'BK0420-2026-3-005334', note: '좌측 1개'
+      warrantyUntil: '2026-11-25', invoice: 'EX-0000-0000-000001', note: '좌측 1개'
     },
     {
-      id: 'm_ray_2308', vehicleId: 'ray', date: '2023-08-14', item: '발전기(알터네이터) 교환',
+      id: 'm_ray_2308', vehicleId: 'ray', date: '2023-08-01', item: '발전기(알터네이터) 교환',
       itemKey: null, odometer: null, shop: '기아 서비스센터',
       parts: null, labor: null, vat: null, total: null, note: '자동차365 정비이력 · 금액 미확인'
     },
     /* 콜로라도 */
     {
-      id: 'm_col_2511', vehicleId: 'colorado', date: '2025-11-13', item: '우측 판금·교체 수리(자차 사고)',
+      id: 'm_col_2511', vehicleId: 'colorado', date: '2025-11-03', item: '우측 판금·교체 수리(자차 사고)',
       itemKey: null, odometer: null, shop: '한국지엠 서비스센터',
       parts: 6190000, labor: 3470000, vat: null, total: 10630000,
       outOfPocket: 500000, note: '자기부담 50만원 · 증권 표기 합계 약 1,063만원'
     },
     {
-      id: 'm_col_2502', vehicleId: 'colorado', date: '2025-02-15', item: '전·후 펜더 정비',
-      itemKey: null, odometer: 46861, shop: '한국지엠평택서비스센터',
+      id: 'm_col_2502', vehicleId: 'colorado', date: '2025-02-03', item: '전·후 펜더 정비',
+      itemKey: null, odometer: 45627, shop: '한국지엠 서비스센터',
       parts: null, labor: null, vat: null, total: null, note: '정비이력 · 금액 미확인'
     },
     /* 임팔라 */
     {
-      id: 'm_imp_1703', vehicleId: 'impala', date: '2017-03-17', item: '중고차 성능점검',
-      itemKey: null, odometer: 17458, shop: '성능점검장',
-      parts: null, labor: null, vat: null, total: null, note: '17,458km'
+      id: 'm_imp_1703', vehicleId: 'impala', date: '2017-03-03', item: '중고차 성능점검',
+      itemKey: null, odometer: 16224, shop: '성능점검장',
+      parts: null, labor: null, vat: null, total: null, note: '16,224km'
     }
   ];
 
   /* 대장의 '지금 할 일' — 앱이 스스로 챙기는 항목 */
   const REMINDERS = [
     { id: 'r_col_tax', vehicleId: 'colorado', title: '환경개선부담금 12,520원 납부', due: '2026-11-30', kind: 'tax', otherVehicle: true, note: '다른 차량분 · 미납 시 압류 유지' },
-    { id: 'r_col_seize', vehicleId: 'colorado', title: '압류 해제 확인', due: '2026-12-05', kind: 'admin', note: '강서구 환경위생과 강서구 환경위생과 · 2026-06-15 등록 건' },
-    { id: 'r_col_ins', vehicleId: 'colorado', title: '보험 중복(메리츠·KB) 확인', due: '2026-12-20', kind: 'insurance', note: '메리츠 2025-07-26~2026-07-26 / KB 2025-07-28~2026-03-24 기간 겹침' },
+    { id: 'r_col_seize', vehicleId: 'colorado', title: '압류 해제 확인', due: '2026-12-05', kind: 'admin', note: '관할 구청 · 예시 등록 건' },
+    { id: 'r_col_ins', vehicleId: 'colorado', title: '보험 중복(A사·KB) 확인', due: '2026-12-20', kind: 'insurance', note: 'A사·B사 기간 겹침(예시)' },
     { id: 'r_imp_recall', vehicleId: 'impala', title: '조수석 감지센서 무상수리 확인', due: '2026-12-20', kind: 'service', note: '한국지엠 1600-3000 · 2020-06-05 통지 건 조치 여부 미확인' },
-    { id: 'r_ray_mileage', vehicleId: 'ray', title: '마일리지 특약 주행거리 사진 등록', due: '2026-12-10', kind: 'insurance', note: '최초 131,848km 기준 특약' }
+    { id: 'r_ray_mileage', vehicleId: 'ray', title: '마일리지 특약 주행거리 사진 등록', due: '2026-12-10', kind: 'insurance', note: '최초 130,614km 기준 특약' }
   ];
 
   function build() {

@@ -89,7 +89,7 @@ test('원/km은 실제 월 경계 자료가 있는 범위만: 추정값·역행�
 });
 
 test('고지/증권 추출은 읽기 전용; 발행일·복수 금액·모호한 차량 불추측, 명시 확인 후 기존 일정 하나에 연결', async () => {
-  const body = '91머4445 발행일 2026-11-01 환경개선부담금 납부 기한 2026년 11월 30일, 합계 12,520원';
+  const body = '34나5678 발행일 2026-11-01 환경개선부담금 납부 기한 2026년 11월 30일, 합계 12,520원';
   const d = NOTICE.draft('11월 고지서', body, 'ray'); assert.equal(d.vehicleId, col); assert.equal(d.due, '2026-11-30'); assert.equal(d.amount, 12520);
   assert.equal(NOTICE.suggest(d, DB.linkableReminders(col)).id, tax);
   const amb = NOTICE.draft('고지서', '99가1234 / 발행 2026-11-05 / 세액 7,100원 수수료 100원', 'ray');
@@ -100,8 +100,8 @@ test('고지/증권 추출은 읽기 전용; 발행일·복수 금액·모호한
   const corrected = { ...d, title: '환경개선부담금 납부', due: '2026-12-01', amount: 12000, updateExisting: true };
   const r = await DB.linkDocument(col, doc.id, tax, corrected); assert.equal(r.amount, 12000); assert.equal(r.due, corrected.due); assert.equal(DB.reminders(col).length, n);
   assert.equal(r.note, '다른 차량분 · 미납 시 압류 유지'); assert.ok(!r.completedAt);
-  const policy = NOTICE.draft('보험증권', '레이 보험기간 2026.3.24 ~ 2027.3.24 보험료 288,430원', col);
-  assert.equal(policy.due, '2027-03-24'); assert.equal(policy.vehicleId, 'ray'); assert.equal(policy.amount, 288430);
+  const policy = NOTICE.draft('보험증권', '레이 보험기간 2026.5.1 ~ 2027.5.1 보험료 300,000원', col);
+  assert.equal(policy.due, '2027-05-01'); assert.equal(policy.vehicleId, 'ray'); assert.equal(policy.amount, 300000);
   const pd = await DB.saveDocument('ray', { title: '증권', text: '기간' }); const match = NOTICE.suggest(policy, DB.linkableReminders('ray'));
   assert.ok(match.virtual); await DB.linkDocument('ray', pd.id, match.id); await DB.linkDocument('ray', pd.id, match.id);
   assert.equal(AI.dues('ray').filter(r => r.title === '보험 만기').length, 1); assert.equal(DB.expenses().length, 0);
@@ -143,7 +143,7 @@ test('정비 이력은 요청 차량·부품만 반환하고 명세서 링크는
   DB.updateMaint('m_ray_2610_1', { shop: '센터 ' + v.plate, partName: '디스크 ' + v.vin, statementId: doc.id });
   const a = await AGENT.handle('레이 브레이크 이력 보여줘', ctx());
   assert.equal(a.bookLink.vid, 'ray'); assert.equal(BOOK.serviceHistory('ray', '브레이크').rows.length, 4);
-  for (const s of ['2026-10-26', '140,895km', '캘리퍼', '2026-11-25', 'BK0420-2026-3-005334', '개인 정비 메모']) assert.ok(a.say.includes(s), s);
+  for (const s of ['2026-10-26', '139,661km', '캘리퍼', '2026-11-25', 'EX-0000-0000-000001', '개인 정비 메모']) assert.ok(a.say.includes(s), s);
   for (const s of [v.plate, v.vin, '발전기', '보험', '타 차량 비공개 명세', '원본 내용']) assert.ok(!a.say.includes(s), s);
   assert.equal(BOOK.serviceHistory(imp, '브레이크').rows.length, 0);
 });

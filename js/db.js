@@ -164,7 +164,8 @@
     if (persistTimer) clearTimeout(persistTimer);
     persistTimer = setTimeout(() => {
       persistTimer = null;
-      persistNow().catch(() => global.dispatchEvent(new Event('car-log-storage-error')));
+      persistNow().then(() => { if (typeof global.dispatchEvent === 'function') global.dispatchEvent(new Event('car-log-saved')); })
+        .catch(() => global.dispatchEvent(new Event('car-log-storage-error')));
     }, 60);
     return Promise.resolve();
   }

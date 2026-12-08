@@ -1,0 +1,18 @@
+# 카로그 동기화·알림 Worker (Cloudflare)
+# 1) npx wrangler kv namespace create CARLOG  → 출력된 id를 아래 id에 넣거나,
+#    GitHub Actions 배포 시 저장소 변수 CARLOG_KV_ID 로 넣으면 자동 치환됩니다.
+# 2) 시크릿: npx wrangler secret put SYNC_KEY / TELEGRAM_BOT_TOKEN / TELEGRAM_CHAT_ID
+name = "my-car-log-sync"
+main = "src/index.js"
+compatibility_date = "2026-11-01"
+
+[triggers]
+crons = ["0 23 * * *"] # 매일 08:00 KST
+
+[vars]
+# 앱이 GitHub Pages에서 호출하므로 해당 출처만 허용
+ALLOWED_ORIGIN = "https://luxrank-ops.github.io"
+
+[[kv_namespaces]]
+binding = "CARLOG"
+id = "REPLACE_WITH_KV_NAMESPACE_ID"

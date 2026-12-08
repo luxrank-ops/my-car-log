@@ -43,11 +43,11 @@ def run(browser, url):
     expect(p.locator('#serviceGuide')).to_contain_text('기준·실측 확인 필요'); p.click('#serviceGuide'); expect(p.locator('#serviceCenter')).to_contain_text('0건')
     p.click('[data-act="svc-manage"][data-vid="impala"]')
     expect(row(wiper)).to_contain_text('기준 기록 필요'); expect(p.locator('#consumableBox')).to_contain_text('계기판 갱신 필요')
-    base(wiper, '2026-05-29', '100769')
+    base(wiper, '2026-05-29', '99535')
     expect(p.locator('#serviceAlert')).to_contain_text('임팔라'); expect(row(wiper).locator('summary')).to_contain_text('기간')
     expect(row(wiper).locator('summary')).to_contain_text('현재 실측 km 필요')
-    car('ray'); base(oil, '2026-11-15', '126546'); expect(row(oil).locator('summary')).to_contain_text('1km 남음')
-    p.click('[data-act="svc-car"]'); p.fill('#vf_odo','141546'); p.fill('#vf_ododate','2026-11-29'); p.click('[data-act="save-vehicle"]')
+    car('ray'); base(oil, '2026-11-15', '125312'); expect(row(oil).locator('summary')).to_contain_text('1km 남음')
+    p.click('[data-act="svc-car"]'); p.fill('#vf_odo','140312'); p.fill('#vf_ododate','2026-11-29'); p.click('[data-act="save-vehicle"]')
     expect(p.locator('#serviceAlert')).to_contain_text('정비 알림 2건')
     center(); expect(p.locator('#serviceCenter')).to_contain_text('기간'); expect(p.locator('#serviceCenter')).to_contain_text('거리'); expect(p.locator('#serviceCenter [data-act="svc-go"]')).to_have_count(2)
     with p.expect_download() as info: p.click('[data-act="svc-fleet-calendar"]')
@@ -71,9 +71,9 @@ def run(browser, url):
     car('ray'); tab('maint'); p.click('#btnQuickTop'); p.fill('#qiText','레이 엔진오일 교환 9만원 142999'); p.click('[data-act="qi-analyze"]')
     expect(p.locator('#mf_odo')).to_have_attribute('data-estimated','1'); expect(p.locator('#mf_action')).to_have_value('replace'); p.click('[data-act="qi-save"]')
     expect(p.locator('#serviceAlert')).to_contain_text('정비 알림 1건'); expect(row(oil).locator('summary')).to_contain_text('마지막 작업 km 필요')
-    expand(oil).locator('[data-act="svc-edit-log"]').click(); p.fill('#mf_odo','141546'); p.click('[data-act="save-maint"]')
+    expand(oil).locator('[data-act="svc-edit-log"]').click(); p.fill('#mf_odo','140312'); p.click('[data-act="save-maint"]')
     assert p.evaluate('DB.maintLogs("ray")[0].odometerEstimated') is False
-    p.click('[data-act="svc-mode"]'); p.select_option('#svcMode','severe'); p.click('#serviceSave'); expect(row(oil).locator('summary')).to_contain_text('149,046km')
+    p.click('[data-act="svc-mode"]'); p.select_option('#svcMode','severe'); p.click('#serviceSave'); expect(row(oil).locator('summary')).to_contain_text('147,812km')
     print('PASS 빠른 입력 추정 km 제외 → 원본 수정으로 실측 복구 → 레이 가혹 조건 주기 반영')
 
     car('colorado'); expand(oil).locator('[data-act="svc-signal"]').click(); p.fill('#svcKm','55000'); p.click('#serviceSave')
@@ -116,7 +116,7 @@ def run(browser, url):
       plate: DB.vehicle('impala').plate, date: CORE.todayISO(), amount: 30000, odometer: 102000, item: '와이퍼 블레이드 교체', photo: 1 }]; }""")
     p.set_input_files('#fileReceipt', Path(__file__).resolve().parents[1] / 'icons/icon-192.png'); expect(p.locator('#qiResult')).to_contain_text('임팔라')
     expect(p.locator('#mf_odo')).to_have_attribute('data-estimated','1'); p.click('[data-act="qi-save"]')
-    expect(row(wiper).locator('summary')).to_contain_text('마지막 작업 km 필요'); assert p.evaluate('DB.vehicle("impala").odometer') == 100769
+    expect(row(wiper).locator('summary')).to_contain_text('마지막 작업 km 필요'); assert p.evaluate('DB.vehicle("impala").odometer') == 99535
     expand(wiper).locator('[data-act="svc-edit-log"]').click(); p.click('[data-act="confirm-odo"]'); p.click('[data-act="save-maint"]')
     expect(row(wiper).locator('summary')).to_contain_text('107,000km'); assert p.evaluate('DB.vehicle("impala").odometer') == 102000 and p.evaluate('DB.vehicle("colorado").odometer') == 60000
     assert not errors, errors

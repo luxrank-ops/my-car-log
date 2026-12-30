@@ -79,7 +79,11 @@
       timer = setTimeout(resume, Math.max(100, midnight.getTime() - Date.now()));
     }
     resume(); window.addEventListener('pageshow', resume); window.addEventListener('focus', resume);
-    document.addEventListener('visibilitychange', () => { if (!document.hidden) resume(); });
+    // 탭을 닫거나 백그라운드로 갈 때는 60ms 디바운스 저장을 기다리지 않고 즉시 저장한다.
+    function flushNow() { const p = DB.flush(); if (p && p.catch) p.catch(() => {}); }
+    window.addEventListener('pagehide', flushNow);
+    window.addEventListener('beforeunload', flushNow);
+    document.addEventListener('visibilitychange', () => { if (document.hidden) flushNow(); else resume(); });
     navigator.serviceWorker?.addEventListener('message', e => { if (e.data?.kind === 'service-due') serviceUI.center(); });
     document.addEventListener('click', onClick);
     document.addEventListener('input', onInput);

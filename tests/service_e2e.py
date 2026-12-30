@@ -65,6 +65,7 @@ def run(browser, url):
     p.fill('#mf_odo','101500'); p.click('[data-act="save-maint"]'); expect(p.locator('#serviceAlert')).to_contain_text('정비 알림 1건')
     assert p.evaluate('DB.maintLogs("impala")[0].serviceAction') == 'inspect'
     p.click('#maintList [data-act="del-maint"]'); p.click('#confirmYes'); expect(p.locator('#serviceAlert')).to_contain_text('정비 알림 2건'); n_messages(2)
+    p.evaluate('() => DB.flush()')  # 60ms 디바운스 저장을 기다린 뒤 새로고침한다.
     p.reload(); expect(p.locator('#serviceAlert')).to_contain_text('정비 알림 2건'); n_messages(2)
     print('PASS 점검 등록·원본 삭제 시 해당 차량만 해제/재알림, 같은 주기 재실행 중복 없음')
 
